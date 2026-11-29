@@ -68,18 +68,84 @@ Send a `GET` request to `/jobs/<jobId>/info` once a minute, with the `jobId` fro
 
 | `status` | What to do |
 | --- | --- |
-| `Completed` | Send a `GET` request to `/jobs/<jobId>/fix`, with the `jobId` from the `202` in Step 3. The fix file has every task: the ones from the partial file, and the rest. It replaces the partial file you got in Step 2. |
+| `Completed` | The rest of the fix file is written. Go to Step 5. |
 | `Partial` | The fix file stopped partway again, a few tasks further on. Go back to Step 1, with the `jobId` from the `202` in Step 3. Each Fix job started from a partial one is at no cost to your plan. |
 | `Failed` | `failureDetails` in the job info says why, and what to do. When it says to call Generate Fix File again, start another Fix job from the same partial one, as in Step 3, with the `id` from Step 1. That one is at no cost to your plan too. When `failureCode` is `refused`, the fix file check refused a line: starting again won't help, TrailCheck staff are notified, and `failureDetails` says how to contact support. Starting a Fix job from the failed one, instead of from the partial one, writes a new fix file from the report, from task #1, and costs a call. |
 
 ```bash
+while [ "$(curl -s "https://agent-server-production-a722.up.railway.app/jobs/$NEXT_FIX_JOB_ID/info" -H "Authorization: Bearer $TRAILCHECK_API_KEY" | jq -r .status)" = "In progress" ]; do sleep 60; done
+curl -s "https://agent-server-production-a722.up.railway.app/jobs/$NEXT_FIX_JOB_ID/info" -H "Authorization: Bearer $TRAILCHECK_API_KEY" | jq '{status, failureDetails}'
+```
+
+## Step 5: Get the whole fix file
+
+Send a `GET` request to `/jobs/<jobId>/fix`, with the `jobId` from the `202` in Step 3. The fix file has every task: the ones from the partial file, and the rest. It replaces the partial file you got in Step 2.
+
+```bash
+curl -sf "https://agent-server-production-a722.up.railway.app/jobs/$NEXT_FIX_JOB_ID/fix" -H "Authorization: Bearer $TRAILCHECK_API_KEY" -o fix.md
+```
+
+## Step 6: Apply the fix file
+
+Hand `fix.md` to your coding agent, and choose a run mode, as in [Step 6 of the tutorial](./TUTORIAL.md#step-6-apply-the-fix-file).
+
+## Full code
+
+Save this as `finish-fix.sh` and run it with the partial Fix job's `id` from Step 1: `bash finish-fix.sh <id>`. It runs Steps 2 to 5: it saves the partial fix file, generates the rest until a Fix job ends `Completed`, and saves the whole fix file as `fix.md`, ready for Step 6. If a Fix job fails, it prints `failureDetails` and stops.
+
+```bash
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Usage: bash finish-fix.sh <partial Fix job ID>
+FIX_JOB_ID="${1:?Send the ID of the partial Fix job: bash finish-fix.sh <jobId>}"
+HOST="https://agent-server-production-a722.up.railway.app"
+
+status_of() {
+  curl -s "$HOST/jobs/$1/info" -H "Authorization: Bearer $TRAILCHECK_API_KEY" | jq -r .status
+}
+
+# Step 2: get the partial fix file
+curl -sf "$HOST/jobs/$FIX_JOB_ID/fix" -H "Authorization: Bearer $TRAILCHECK_API_KEY" -o fix.md
+echo "Partial fix file saved to fix.md"
+
 while true; do
-  job_status=$(curl -s "https://agent-server-production-a722.up.railway.app/jobs/$NEXT_FIX_JOB_ID/info" -H "Authorization: Bearer $TRAILCHECK_API_KEY" | jq -r .status)
-  [ "$job_status" != "In progress" ] && break
-  sleep 60
+  # Step 3: generate the rest of the fix file
+  NEXT_FIX_JOB_ID=$(curl -s -X POST "$HOST/fix" \
+    -H "Authorization: Bearer $TRAILCHECK_API_KEY" \
+    -H "x-model-key: $MODEL_KEY" \
+    -H "Content-Type: application/json" \
+    -d '{
+      "priorReport": { "jobId": "'"$FIX_JOB_ID"'" },
+      "aiModel": { "primaryName": "claude-sonnet-5-5" }
+    }' | jq -r '.jobId // .error')
+  if ! [[ "$NEXT_FIX_JOB_ID" =~ ^[0-9a-f-]{36}$ ]]; then
+    echo "The Fix job didn't start: $NEXT_FIX_JOB_ID"
+    exit 1
+  fi
+  echo "Fix job: $NEXT_FIX_JOB_ID"
+
+  # Step 4: check how the new Fix job ended
+  while [ "$(status_of "$NEXT_FIX_JOB_ID")" = "In progress" ]; do sleep 60; done
+  job_status=$(status_of "$NEXT_FIX_JOB_ID")
+  case "$job_status" in
+    Completed)
+      # Step 5: get the whole fix file
+      curl -sf "$HOST/jobs/$NEXT_FIX_JOB_ID/fix" -H "Authorization: Bearer $TRAILCHECK_API_KEY" -o fix.md
+      echo "Whole fix file saved to fix.md"
+      exit 0
+      ;;
+    Partial)
+      curl -sf "$HOST/jobs/$NEXT_FIX_JOB_ID/fix" -H "Authorization: Bearer $TRAILCHECK_API_KEY" -o fix.md
+      echo "Stopped partway again. Generating the rest from Fix job $NEXT_FIX_JOB_ID."
+      FIX_JOB_ID="$NEXT_FIX_JOB_ID"
+      ;;
+    *)
+      echo "Fix job $NEXT_FIX_JOB_ID failed:"
+      curl -s "$HOST/jobs/$NEXT_FIX_JOB_ID/info" -H "Authorization: Bearer $TRAILCHECK_API_KEY" | jq -r .failureDetails
+      echo "If it says to call Generate Fix File again, run this script again with $FIX_JOB_ID."
+      exit 1
+      ;;
+  esac
 done
-echo "Fix job $NEXT_FIX_JOB_ID: $job_status"
-if [ "$job_status" = "Completed" ]; then
-  curl -sf "https://agent-server-production-a722.up.railway.app/jobs/$NEXT_FIX_JOB_ID/fix" -H "Authorization: Bearer $TRAILCHECK_API_KEY" -o fix.md
-fi
 ```
