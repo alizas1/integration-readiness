@@ -146,17 +146,28 @@ In this step, you'll check the Review's status and wait for it to finish.
 
    | Field | When it's there | What it means |
    | --- | --- | --- |
-   | `status` | Always | `In progress`, `Completed`, or `Failed`. |
-   | `id`, `type`, `title`, `startedAt` | Always | The job ID, `Review`, `Validation`, or `Combined`, the title you sent, and when it started. |
-   | `finishedAt` | `Completed` or `Failed` | When the job ended. |
-   | `score`, `scoreMax`, `summary` | `Completed` | The report's score, the maximum possible score, and a short summary. |
-   | `failureDetails`, `failureCode` | `Failed` | Why the job failed and what to do, and the reason as a code. |
-   | `fixFileStatus`, `fixFileCode` | The report exists but there is no complete fix file | Why and what to do, and the reason as a code. See Generate the fix file in Step 5. |
-   | `useCaseRecords` | After the report is saved | Each use case the report checked, with its score and finding numbers. Each use case's score counts only the findings that affect it. The overall score counts every finding, so it can be lower than every use case's score. |
+   | `status` | Always | `In progress`, `Completed`, `Failed`, or `Partial`. Partial is only for a Fix job whose fix file stops partway. |
+   | `id` | Always | The job ID. |
+   | `type` | Always | `Review`, `Validation`, `Combined`, or `Fix`. |
+   | `title` | Always | The title you sent. |
+   | `startedAt` | Always | When the job started. |
+   | `finishedAt` | `Completed`, `Partial`, or `Failed` | When the job ended. |
+   | `score` | `Completed` | The report's score. |
+   | `scoreMax` | `Completed` | The maximum possible score. |
+   | `summary` | `Completed` | A short summary. |
+   | `failureDetails` | `Failed` | Why the job failed and what to do. |
+   | `failureCode` | `Failed` | The reason as a code. |
+   | `partialFixDetails` | `Partial` | Where the fix file stops, for example `{ "note": "The fix file was only partially generated. It stops before task #7.", "stopsBeforeTask": 7 }`. A Fix job started from it generates the rest, at no cost to your plan. |
+   | `useCaseRecords` | After the report is saved | Each use case the report checked, with its ID (`uc-1`, `uc-2`, and so on), score and finding numbers. Each use case's score counts only the findings that affect it. The overall score counts every finding, so it can be lower than every use case's score. |
    | `useCasesNote` | The use cases section had extra text | That text isn't in `useCaseRecords`. Read it in the report. |
-   | `useCaseScoresNote` | The use cases couldn't be read | The scores for each use case aren't available, so `useCaseRecords` is missing. The job is still `Completed`, and the report, score, and fix file are not affected. |
-   | `callUsed` | `Completed` or `Failed` | `true` if this job used a call from your plan. `false` if it ended with no report and the call was given back. |
+   | `useCaseScoresNote` | The use cases couldn't be read | The scores for each use case aren't available, so `useCaseRecords` is missing. The job is still `Completed`, and the report and score are not affected. |
+   | `callUsed` | `Completed`, `Partial`, or `Failed` | `true` if this job used a call from your plan. `false` if it ended with no report/fix file and the call was given back, or if it was a free start: a Fix job that finishes a Partial fix file, or the first `/combine` after a Validation's `mergeNote`. |
    | `notifyEmail` | The start request included `notifyEmail` | The address that receives the notification when the job ends. |
+   | `priorReportJobIds` | The job started from earlier jobs | The earlier reports this job was made from. On a Validation from a Review, the Review. On a Combined job, every job it joined. On a rerun, the job it reran. On a Fix job, the report its fix file was made from. |
+   | `includesReviewFindings` | The Validation's report includes the Review's findings | `true`. You don't need to call `/combine`. |
+   | `mergeNote` | The Validation's report doesn't include the Review's findings | To get them in one report, call `/combine` with the Validation and the Review. The first `/combine` after this is free. |
+   | `fixJobIds` | Fix jobs were made from this job's report | The fix files made from this report, oldest first. Get the newest with `GET /jobs/<last ID>/fix`. |
+   | `continuedFromJobId` | The job picks up from an earlier one | It finishes a partial fix file, or retries a job that failed. |
 
    **How the score works.** Score = 100 − (🔴 High × 6) − (🟠 Med-High × 4) − (🟡 Medium × 2). ⚪ Low findings appear in the report but don't affect the score. In a Validation or Combined report, `scoreMax` is lower than 100 when some use cases or checks didn't run.
 
@@ -167,7 +178,7 @@ In this step, you'll check the Review's status and wait for it to finish.
    | 🟡 Medium | Significant friction; the use case is still completable |
    | ⚪ Low | Clarity issue; rarely affects outcomes |
 
-   If the job failed, `failureDetails` says what went wrong and what to fix. Apply the recommended fixes, then send the same request again. A failed job can't be used in `priorReport`.
+   If the job failed, `failureDetails` says what went wrong and what to fix. Apply the recommended fixes, then start it again: send the same start with the failed job's ID in `priorReport.jobId`. Its resources, use cases and title are copied, and anything you send replaces what's copied.
 
    Send this header:
 
@@ -221,7 +232,7 @@ In this step, you'll check the Review's status and wait for it to finish.
    # Code in next step goes here...
    ```
 
-   **Optional:** The Review has its own report and fix file. You'll get them in Step 5, combined with the Validation's, so you don't need them now. If you want to see them, for example if a later step fails, send a `GET` request to `/jobs/<jobId>/report` or `/jobs/<jobId>/fix` with your `Authorization` header.
+   **Optional:** The Review has its own report. You'll get its findings in Step 4, in the Validation's combined report, so you don't need it now. If you want to see it, for example if a later step fails, send a `GET` request to `/jobs/<jobId>/report` with your `Authorization` header.
 
 ## Step 4: Start a Validation
 
