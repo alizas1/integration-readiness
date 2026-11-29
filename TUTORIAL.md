@@ -10,10 +10,10 @@ You'll complete the following steps:
 2. [Start a Review](#step-2-start-a-review)
 3. [Wait for the job](#step-3-wait-for-the-job)
 4. [Start a Validation](#step-4-start-a-validation)
-5. [Combine the Review and the Validation](#step-5-combine-the-review-and-the-validation)
+5. [Generate the fix file](#step-5-generate-the-fix-file)
 6. [Apply the fix file](#step-6-apply-the-fix-file)
 
-A full check uses 3 calls from your plan (steps 2-5). A Review takes about 3–10 minutes, and so does a Validation. Big docs can take longer.
+A full check uses 3 calls from your plan: the Review, the Validation and the fix file (steps 2, 4 and 5). A Review takes about 3–10 minutes, and so does a Validation. Big docs can take longer.
 
 TrailCheck itself is a plain HTTPS and JSON API, so you can call it from any language or HTTP client.
 
@@ -25,7 +25,7 @@ You can run the check in one of two ways:
 - **Have your coding agent run the calls.** Set up your keys in Step 1, then point your agent at [SKILL.md](./SKILL.md). It explains how to call TrailCheck, including the order of the calls and how to pass job IDs between them. For example, with Claude Code:
 
   ```bash
-  claude "Read https://alizas1.github.io/integration-readiness/SKILL.md, then run a TrailCheck Review, Validation, and Combine on our API. Use the keys in TRAILCHECK_API_KEY and MODEL_KEY."
+  claude "Read https://alizas1.github.io/integration-readiness/SKILL.md, then run TrailCheck Review, Validation, and Fix jobs on our API. Use the keys in TRAILCHECK_API_KEY and MODEL_KEY."
   ```
 
   The agent ends up with the report and fix file, so you can go straight to [Step 6](#step-6-apply-the-fix-file). Steps 2-5 show what the agent does for you.
@@ -80,12 +80,13 @@ This applies to Claude keys. With other AI companies' keys, a job that reads too
    | `resources` | Required for first time review | The URLs of your docs and spec, or their text as markdown strings. |
    | `aiModel.primaryName` | Yes | The name of any model your AI model key can call. |
    | `title` | No | A name for the job. It appears in the job info. |
-   | `useCases` | No | Specific tasks an integrator should be able to finish, as `{ "specified": [...] }` if you have them. Up to 4. If you send more, only the first 4 are used. Omit it and the Review finds use cases on its own. |
+   | `useCases.specified` | No | Specific tasks an integrator should be able to finish, as a list of titles. Up to 4. If you send more than 4, only the first 4 are used; more than `max` is refused. Provide fewer use cases than specified in `max` and the job adds use cases on its own. |
+   | `useCases.max` | No | How many use cases to check in all, 1 to 4. Default: 4. |
    | `guidelines` | No | Your API style guide, as one Markdown string. The Review checks your API against it. |
    | `notifyEmail` | No | An email address to notify when the job is complete. |
-   | `priorReport` | No | `{ "jobId": "..." }` of an earlier Review, to run that same check again. |
-   | `aiModel.cheapName` | No | A cheaper model for the lighter passes. Omit it and `primaryName` runs every pass. |
-   | `aiModel.company` | No - but recommended| The AI model company, for example `anthropic`. Omit it and TrailCheck works it out from the key. |
+   | `priorReport.jobId` | No | The job ID of an earlier Review, to run that same check again, or of a failed Review, to start it again with the same resources and use cases. |
+   | `aiModel.cheapName` | No | A cheaper model for the lighter passes. Default: `primaryName`, for every pass. |
+   | `aiModel.company` | No - but recommended| The AI model company, for example `anthropic`. Default: worked out from the key. |
    | `aiModel.key` | Yes - unless sent as a header | Your AI model key, if you don't send it in the `x-model-key` header. If you send both and they differ, the server returns `400`. |
 
    Send these headers:
@@ -133,7 +134,7 @@ This applies to Claude keys. With other AI companies' keys, a job that reads too
    The server returns `202` with `{ "jobId": "...", "remainingCalls": 14 }`. `remainingCalls` is how many calls your plan has left after this start. To check it any time, send a `GET` request to `/balance`.
    If it prints an error message instead of an ID, check the message. For example, `unauthorized` means the TrailCheck API key is wrong or missing. A `402` means your plan has no calls left, its paid-through date has passed, or the key has no plan attached.
 
-**Important:** Keep the job ID. If you lose it, send a `GET` request to `/jobs` with your `Authorization` header. It lists every job your API key started, newest first. To narrow the list, add `type`, `status` or `limit`, for example `/jobs?type=Review&limit=5`. Each entry has the job's ID, type, title, status, start and finish times, and score. The rest of a job's details are at `/jobs/<jobId>/info`. The report, fix file and path file are at `/jobs/<jobId>/report`, `/fix` and `/path`.
+**Important:** Keep the job ID. If you lose it, send a `GET` request to `/jobs` with your `Authorization` header. It lists every job your API key started, newest first. To narrow the list, add `type`, `status` or `limit`, for example `/jobs?type=Review&limit=5`. Each entry has the job's ID, type, title, status, start and finish times, and score. The rest of a job's details are at `/jobs/<jobId>/info`. The report file is at `/jobs/<jobId>/report`, the fix file is at `/jobs/<jobId>/fix`, and the path file is at `/jobs/<jobId>/path`.
 
 **Note:** TrailCheck reads HTML, JSON, YAML, Markdown, and plain text. It doesn't read PDFs or images. Convert those to Markdown first, and send the Markdown as a string in `resources`. TrailCheck reads only the hosts in `resources`, and the hosts an `llms.txt` listed in `resources` links to. If a link is skipped, the report lists it under Skipped links.
 
@@ -238,8 +239,8 @@ In this step, you'll start a Validation. A Validation runs a cold build: an agen
    | `resources` | If no `priorReport` | The URLs of your docs and spec, or their text as Markdown strings. When sent along with `priorReport`, they're added to the prior job's resources. |
    | `useCases` | No | More use cases, as `{ "specified": [...] }`. They're added to the prior job's use cases. |
    | `notifyEmail` | No | An email address to notify when the job is complete. |
-   | `aiModel.cheapName` | No | A cheaper model for the lighter passes. Omit it and `primaryName` runs every pass. |
-   | `aiModel.company` | No - but recommended| The AI model company, for example `anthropic`. Omit it and TrailCheck works it out from the key. |
+   | `aiModel.cheapName` | No | A cheaper model for the lighter passes. Default: `primaryName`, for every pass. |
+   | `aiModel.company` | No - but recommended| The AI model company, for example `anthropic`. Default: worked out from the key. |
    | `aiModel.key` | Yes - unless sent as a header | Your AI model key, if you don't send it in the `x-model-key` header. If you send both and they differ, the server returns `400`. |
 
    Send these headers:
@@ -288,8 +289,8 @@ In this step, you'll combine both jobs into one report and one fix file.
    | `aiModel.primaryName` | Yes | The name of any model your AI model key can call. |
    | `title` | No | A name for the job. It appears in the job info. |
    | `notifyEmail` | No | An email address to notify when the job is complete. |
-   | `aiModel.cheapName` | No | A cheaper model for the lighter passes. Omit it and `primaryName` runs every pass. |
-   | `aiModel.company` | No - but recommended| The AI model company, for example `anthropic`. Omit it and TrailCheck works it out from the key. |
+   | `aiModel.cheapName` | No | A cheaper model for the lighter passes. Default: `primaryName`, for every pass. |
+   | `aiModel.company` | No - but recommended| The AI model company, for example `anthropic`. Default: worked out from the key. |
    | `aiModel.key` | Yes - unless sent as a header | Your AI model key, if you don't send it in the `x-model-key` header. If you send both and they differ, the server returns `400`. |
 
    Send these headers:
