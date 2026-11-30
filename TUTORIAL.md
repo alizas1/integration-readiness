@@ -443,3 +443,7 @@ fi
 - **Check against your own style guide.** Send `guidelines`, your API style guide as a Markdown string, on the Review start.
 - **Review the notes.** Your coding agent leaves notes on what it couldn't settle on its own: questions to answer, and issues that need an engineer. Look into anything that needs more research or sign-off from another person.
 - **Run it again after you fix things.** Start a new Review with the `jobId` from Step 2 in `priorReport.jobId`. It keeps the earlier use cases and adds any new `resources` you send.
+
+## Run it with an agent
+
+To have your coding agent start the Review, the Validation and the Fix job for you, point it at the `review-then-validation-then-fix` workflow in [arazzo.yaml](./arazzo.yaml).

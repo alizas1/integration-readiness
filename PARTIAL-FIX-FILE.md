@@ -149,3 +149,7 @@ while true; do
   esac
 done
 ```
+
+## Run it with an agent
+
+To have your coding agent run these steps, point it at the `finish-partial-fix` workflow in [arazzo.yaml](./arazzo.yaml). It runs one round: when the new Fix job ends `Partial` again, the agent runs the workflow again with that Fix job's ID.
