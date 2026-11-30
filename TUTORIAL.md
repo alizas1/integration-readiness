@@ -1,4 +1,4 @@
-# Make your API agent-ready with TrailCheck
+# Get started with TrailCheck
 
 Your API documentation and resources might be fine for a human developer and still stop an AI agent cold. Agents don't ask questions; they guess, and those guesses become broken integrations. TrailCheck shows you exactly where agents get stuck on your API and gives you the fixes to close each gap.
 
@@ -10,10 +10,10 @@ You'll complete the following steps:
 2. [Start a Review](#step-2-start-a-review)
 3. [Wait for the job](#step-3-wait-for-the-job)
 4. [Start a Validation](#step-4-start-a-validation)
-5. [Combine the Review and the Validation](#step-5-combine-the-review-and-the-validation)
+5. [Generate the fix file](#step-5-generate-the-fix-file)
 6. [Apply the fix file](#step-6-apply-the-fix-file)
 
-A full check uses 3 calls from your plan (steps 2-5). A Review takes about 3–10 minutes, and so does a Validation. Big docs can take longer.
+A full check uses 3 calls from your plan: the Review, the Validation and the fix file (steps 2, 4 and 5). A Review takes about 3–10 minutes, and so does a Validation. Big docs can take longer.
 
 TrailCheck itself is a plain HTTPS and JSON API, so you can call it from any language or HTTP client.
 
@@ -25,7 +25,7 @@ You can run the check in one of two ways:
 - **Have your coding agent run the calls.** Set up your keys in Step 1, then point your agent at [SKILL.md](./SKILL.md). It explains how to call TrailCheck, including the order of the calls and how to pass job IDs between them. For example, with Claude Code:
 
   ```bash
-  claude "Read https://alizas1.github.io/integration-readiness/SKILL.md, then run a TrailCheck Review, Validation, and Combine on our API. Use the keys in TRAILCHECK_API_KEY and MODEL_KEY."
+  claude "Read https://alizas1.github.io/integration-readiness/SKILL.md, then run TrailCheck Review, Validation, and Fix jobs on our API. Use the keys in TRAILCHECK_API_KEY and MODEL_KEY."
   ```
 
   The agent ends up with the report and fix file, so you can go straight to [Step 6](#step-6-apply-the-fix-file). Steps 2-5 show what the agent does for you.
@@ -80,12 +80,13 @@ This applies to Claude keys. With other AI companies' keys, a job that reads too
    | `resources` | Required for first time review | The URLs of your docs and spec, or their text as markdown strings. |
    | `aiModel.primaryName` | Yes | The name of any model your AI model key can call. |
    | `title` | No | A name for the job. It appears in the job info. |
-   | `useCases` | No | Specific tasks an integrator should be able to finish, as `{ "specified": [...] }` if you have them. Up to 4. If you send more, only the first 4 are used. Omit it and the Review finds use cases on its own. |
+   | `useCases.specified` | No | Specific tasks an integrator should be able to finish, as a list of titles. Up to 4. If you send more than 4, only the first 4 are used; more than `max` is refused. Provide fewer use cases than specified in `max` and the job adds use cases on its own. |
+   | `useCases.max` | No | How many use cases to check in all, 1 to 4. Default: 4. |
    | `guidelines` | No | Your API style guide, as one Markdown string. The Review checks your API against it. |
    | `notifyEmail` | No | An email address to notify when the job is complete. |
-   | `priorReport` | No | `{ "jobId": "..." }` of an earlier Review, to run that same check again. |
-   | `aiModel.cheapName` | No | A cheaper model for the lighter passes. Omit it and `primaryName` runs every pass. |
-   | `aiModel.company` | No - but recommended| The AI model company, for example `anthropic`. Omit it and TrailCheck works it out from the key. |
+   | `priorReport.jobId` | No | The job ID of an earlier Review, to run that same check again, or of a failed Review, to start it again with the same resources and use cases. |
+   | `aiModel.cheapName` | No | A cheaper model for the lighter passes. Default: `primaryName`, for every pass. |
+   | `aiModel.company` | No - but recommended| The AI model company, for example `anthropic`. Default: worked out from the key. |
    | `aiModel.key` | Yes - unless sent as a header | Your AI model key, if you don't send it in the `x-model-key` header. If you send both and they differ, the server returns `400`. |
 
    Send these headers:
@@ -133,7 +134,7 @@ This applies to Claude keys. With other AI companies' keys, a job that reads too
    The server returns `202` with `{ "jobId": "...", "remainingCalls": 14 }`. `remainingCalls` is how many calls your plan has left after this start. To check it any time, send a `GET` request to `/balance`.
    If it prints an error message instead of an ID, check the message. For example, `unauthorized` means the TrailCheck API key is wrong or missing. A `402` means your plan has no calls left, its paid-through date has passed, or the key has no plan attached.
 
-**Important:** Keep the job ID. If you lose it, send a `GET` request to `/jobs` with your `Authorization` header. It lists every job your API key started, newest first. To narrow the list, add `type`, `status` or `limit`, for example `/jobs?type=Review&limit=5`. Each entry has the job's ID, type, title, status, start and finish times, and score. The rest of a job's details are at `/jobs/<jobId>/info`. The report, fix file and path file are at `/jobs/<jobId>/report`, `/fix` and `/path`.
+**Important:** Keep the job ID. If you lose it, send a `GET` request to `/jobs` with your `Authorization` header. It lists every job your API key started, newest first. To narrow the list, add `type`, `status` or `limit`, for example `/jobs?type=Review&limit=5`. Each entry has the job's ID, type, title, status, start and finish times, and score. The rest of a job's details are at `/jobs/<jobId>/info`. The report file is at `/jobs/<jobId>/report`, the fix file is at `/jobs/<jobId>/fix`, and the path file is at `/jobs/<jobId>/path`.
 
 **Note:** TrailCheck reads HTML, JSON, YAML, Markdown, and plain text. It doesn't read PDFs or images. Convert those to Markdown first, and send the Markdown as a string in `resources`. TrailCheck reads only the hosts in `resources`, and the hosts an `llms.txt` listed in `resources` links to. If a link is skipped, the report lists it under Skipped links.
 
@@ -145,17 +146,28 @@ In this step, you'll check the Review's status and wait for it to finish.
 
    | Field | When it's there | What it means |
    | --- | --- | --- |
-   | `status` | Always | `In progress`, `Completed`, or `Failed`. |
-   | `id`, `type`, `title`, `startedAt` | Always | The job ID, `Review`, `Validation`, or `Combined`, the title you sent, and when it started. |
-   | `finishedAt` | `Completed` or `Failed` | When the job ended. |
-   | `score`, `scoreMax`, `summary` | `Completed` | The report's score, the maximum possible score, and a short summary. |
-   | `failureDetails`, `failureCode` | `Failed` | Why the job failed and what to do, and the reason as a code. |
-   | `fixFileStatus`, `fixFileCode` | The report exists but there is no complete fix file | Why and what to do, and the reason as a code. See Generate the fix file in Step 5. |
-   | `useCaseRecords` | After the report is saved | Each use case the report checked, with its score and finding numbers. Each use case's score counts only the findings that affect it. The overall score counts every finding, so it can be lower than every use case's score. |
+   | `status` | Always | `In progress`, `Completed`, `Failed`, or `Partial`. Partial is only for a Fix job whose fix file stops partway. |
+   | `id` | Always | The job ID. |
+   | `type` | Always | `Review`, `Validation`, `Combined`, or `Fix`. |
+   | `title` | Always | The title you sent. |
+   | `startedAt` | Always | When the job started. |
+   | `finishedAt` | `Completed`, `Partial`, or `Failed` | When the job ended. |
+   | `score` | `Completed` | The report's score. |
+   | `scoreMax` | `Completed` | The maximum possible score. |
+   | `summary` | `Completed` | A short summary. |
+   | `failureDetails` | `Failed` | Why the job failed and what to do. |
+   | `failureCode` | `Failed` | The reason as a code. |
+   | `partialFixDetails` | `Partial` | Where the fix file stops, for example `{ "note": "The fix file was only partially generated. It stops before task #7.", "stopsBeforeTask": 7 }`. A Fix job started from it generates the rest, at no cost to your plan. |
+   | `useCaseRecords` | After the report is saved | Each use case the report checked, with its ID (`uc-1`, `uc-2`, and so on), score and finding numbers. Each use case's score counts only the findings that affect it. The overall score counts every finding, so it can be lower than every use case's score. |
    | `useCasesNote` | The use cases section had extra text | That text isn't in `useCaseRecords`. Read it in the report. |
-   | `useCaseScoresNote` | The use cases couldn't be read | The scores for each use case aren't available, so `useCaseRecords` is missing. The job is still `Completed`, and the report, score, and fix file are not affected. |
-   | `callUsed` | `Completed` or `Failed` | `true` if this job used a call from your plan. `false` if it ended with no report and the call was given back. |
+   | `useCaseScoresNote` | The use cases couldn't be read | The scores for each use case aren't available, so `useCaseRecords` is missing. The job is still `Completed`, and the report and score are not affected. |
+   | `callUsed` | `Completed`, `Partial`, or `Failed` | `true` if this job used a call from your plan. `false` if it ended with no report/fix file and the call was given back, or if it was a free start: a Fix job that finishes a Partial fix file, or the first `/combine` after a Validation's `mergeNote`. |
    | `notifyEmail` | The start request included `notifyEmail` | The address that receives the notification when the job ends. |
+   | `priorReportJobIds` | The job started from earlier jobs | The earlier reports this job was made from. On a Validation from a Review, the Review. On a Combined job, every job it joined. On a rerun, the job it reran. On a Fix job, the report its fix file was made from. |
+   | `includesReviewFindings` | The Validation's report includes the Review's findings | `true`. You don't need to call `/combine`. |
+   | `mergeNote` | The Validation's report doesn't include the Review's findings | To get them in one report, call `/combine` with the Validation and the Review. The first `/combine` after this is free. |
+   | `fixJobIds` | Fix jobs were made from this job's report | The fix files made from this report, oldest first. Get the newest with `GET /jobs/<last ID>/fix`. |
+   | `continuedFromJobId` | The job picks up from an earlier one | It finishes a partial fix file, or retries a job that failed. |
 
    **How the score works.** Score = 100 − (🔴 High × 6) − (🟠 Med-High × 4) − (🟡 Medium × 2). ⚪ Low findings appear in the report but don't affect the score. In a Validation or Combined report, `scoreMax` is lower than 100 when some use cases or checks didn't run.
 
@@ -166,7 +178,7 @@ In this step, you'll check the Review's status and wait for it to finish.
    | 🟡 Medium | Significant friction; the use case is still completable |
    | ⚪ Low | Clarity issue; rarely affects outcomes |
 
-   If the job failed, `failureDetails` says what went wrong and what to fix. Apply the recommended fixes, then send the same request again. A failed job can't be used in `priorReport`.
+   If the job failed, `failureDetails` says what went wrong and what to fix. Apply the recommended fixes, then start it again: send the same start with the failed job's ID in `priorReport.jobId`. Its resources, use cases and title are copied, and anything you send replaces what's copied.
 
    Send this header:
 
@@ -207,7 +219,7 @@ In this step, you'll check the Review's status and wait for it to finish.
        sleep 60
      done
      echo "$info" | jq .
-     [ "$job_status" = "Completed" ]
+     [ "$job_status" = "Completed" ] || [ "$job_status" = "Partial" ]
    }
    # Code in next step goes here...
    ```
@@ -220,7 +232,7 @@ In this step, you'll check the Review's status and wait for it to finish.
    # Code in next step goes here...
    ```
 
-   **Optional:** The Review has its own report and fix file. You'll get them in Step 5, combined with the Validation's, so you don't need them now. If you want to see them, for example if a later step fails, send a `GET` request to `/jobs/<jobId>/report` or `/jobs/<jobId>/fix` with your `Authorization` header.
+   **Optional:** The Review has its own report. You'll get its findings in Step 4, in the Validation's combined report, so you don't need it now. If you want to see it, for example if a later step fails, send a `GET` request to `/jobs/<jobId>/report` with your `Authorization` header.
 
 ## Step 4: Start a Validation
 
@@ -232,14 +244,16 @@ In this step, you'll start a Validation. A Validation runs a cold build: an agen
 
    | Field | Required | What to send |
    | --- | --- | --- |
-   | `priorReport` | If no `resources` | `{ "jobId": "..." }` with one job ID: the Review job to validate, or an earlier Validation or Combined job to run again. The Validation job reuses that job's resources and use cases. Send it if you ran a Review job on the same API, so the Validation job checks the same resources and use cases. |
+   | `priorReport.jobId` | If no `resources` | The job ID of the Review job to validate: here, the `jobId` from Step 2. It can also be an earlier Validation or Combined job, to run it again, or a failed Validation, to start it again. The Validation job reuses that job's resources and use cases. Started from a Review, it returns the combined report: the Review's findings and the Validation's, in one report. With no `title`, it uses the Review's. |
    | `aiModel.primaryName` | Yes | The name of any model your AI model key can call. |
    | `title` | No | A name for the job. It appears in the job info. |
-   | `resources` | If no `priorReport` | The URLs of your docs and spec, or their text as Markdown strings. When sent along with `priorReport`, they're added to the prior job's resources. |
-   | `useCases` | No | More use cases, as `{ "specified": [...] }`. They're added to the prior job's use cases. |
+   | `resources` | If no `priorReport` | The URLs of your docs and spec, or their text as Markdown strings. When sent along with `priorReport.jobId`, they're added to the prior job's resources. |
+   | `useCases.specified` | No | More use cases, as a list of titles. They're added to the prior job's use cases. |
+   | `useCases.max` | No | How many use cases to check in all, 1 to 4. Default: 4. The ones named in `useCases.ids` and `useCases.specified` are checked first. A Validation from a Review that checks only some use cases still includes all the Review's findings, and lists the use cases it didn't check as not run. |
+   | `useCases.ids` | No | Use case IDs from the prior job's `useCaseRecords`, for example `["uc-1", "uc-2"]`. With no `useCases.max`, only those are checked. |
    | `notifyEmail` | No | An email address to notify when the job is complete. |
-   | `aiModel.cheapName` | No | A cheaper model for the lighter passes. Omit it and `primaryName` runs every pass. |
-   | `aiModel.company` | No - but recommended| The AI model company, for example `anthropic`. Omit it and TrailCheck works it out from the key. |
+   | `aiModel.cheapName` | No | A cheaper model for the lighter passes. Default: `primaryName`, for every pass. |
+   | `aiModel.company` | No - but recommended| The AI model company, for example `anthropic`. Default: worked out from the key. |
    | `aiModel.key` | Yes - unless sent as a header | Your AI model key, if you don't send it in the `x-model-key` header. If you send both and they differ, the server returns `400`. |
 
    Send these headers:
@@ -274,22 +288,27 @@ In this step, you'll start a Validation. A Validation runs a cold build: an agen
    # Code in next step goes here...
    ```
 
-   **Optional:** Like the Review, the Validation has its own report and fix file, plus a path file: the route the agent took through your API. To get them, send a `GET` request to `/jobs/<jobId>/report`, `/jobs/<jobId>/fix`, or `/jobs/<jobId>/path` with your `Authorization` header.
+   Because this Validation starts from your Review, its job info has `includesReviewFindings`, and its report is the combined report: the Review's findings and the Validation's, in one report. If it has `mergeNote` instead, the report has only the Validation's findings. To get them in one report, combine them, as described in [When a report is cut off at the AI reply limit: Start a Combined job](./REPORT-TOO-LONG.md#step-4-start-a-combined-job).
 
-## Step 5: Combine the Review and the Validation
+   **Optional:** To get the Validation's report, send a `GET` request to `/jobs/<jobId>/report`, with the `jobId` from step 1 above and your `Authorization` header.
 
-In this step, you'll combine both jobs into one report and one fix file.
+   The Validation also has a path file: the route the agent took through your API. To get it, send a `GET` request to `/jobs/<jobId>/path`, with the `jobId` from step 1 above and your `Authorization` header.
 
-1. Send a `POST` request to `/combine`. The request body takes these fields:
+<a name="generate-the-fix-file"></a>
+
+## Step 5: Generate the fix file
+
+In this step, you'll start a Fix job. It writes one fix file from the Validation's combined report, so the fix file covers the Review's findings and the Validation's. It costs one call. If no fix file is saved, the call is given back.
+
+1. Send a `POST` request to `/fix`. The request body takes these fields:
 
    | Field | Required | What to send |
    | --- | --- | --- |
-   | `priorReport` | Yes | `{ "jobIds": [...] }` with the job IDs to combine: one or more Review jobs, plus any Validation jobs. |
+   | `priorReport.jobId` | Yes | The job ID of the job whose report the fix file should be based on: here, the `jobId` from Step 4. |
    | `aiModel.primaryName` | Yes | The name of any model your AI model key can call. |
-   | `title` | No | A name for the job. It appears in the job info. |
-   | `notifyEmail` | No | An email address to notify when the job is complete. |
-   | `aiModel.cheapName` | No | A cheaper model for the lighter passes. Omit it and `primaryName` runs every pass. |
-   | `aiModel.company` | No - but recommended| The AI model company, for example `anthropic`. Omit it and TrailCheck works it out from the key. |
+   | `notifyEmail` | No | An email address to notify when the job is complete. Default: the address on the job in `priorReport.jobId`. |
+   | `aiModel.cheapName` | No | A cheaper model for the lighter passes. Default: `primaryName`, for every pass. |
+   | `aiModel.company` | No - but recommended| The AI model company, for example `anthropic`. Default: worked out from the key. |
    | `aiModel.key` | Yes - unless sent as a header | Your AI model key, if you don't send it in the `x-model-key` header. If you send both and they differ, the server returns `400`. |
 
    Send these headers:
@@ -300,63 +319,39 @@ In this step, you'll combine both jobs into one report and one fix file.
    | `x-model-key` | Yes - unless sent as `aiModel.key` | Your AI model key. |
    | `Content-Type` | Yes | `application/json` |
 
-   Don't send `guidelines`: the server returns `400`.
-
    ```bash
    # ...Code from previous step
-   export COMBINED_JOB_ID=$(curl -s -X POST "https://agent-server-production-a722.up.railway.app/combine" \
+   export FIX_JOB_ID=$(curl -s -X POST "https://agent-server-production-a722.up.railway.app/fix" \
      -H "Authorization: Bearer $TRAILCHECK_API_KEY" \
      -H "x-model-key: $MODEL_KEY" \
      -H "Content-Type: application/json" \
      -d '{
-       "priorReport": { "jobIds": ["'"$REVIEW_JOB_ID"'", "'"$VALIDATION_JOB_ID"'"] },
+       "priorReport": { "jobId": "'"$VALIDATION_JOB_ID"'" },
        "aiModel": { "primaryName": "claude-sonnet-5-5" }
      }' | jq -r '.jobId // .error')
-   echo "Combined job: $COMBINED_JOB_ID"
+   echo "Fix job: $FIX_JOB_ID"
    # Code in next step goes here...
    ```
 
-**Important:** Only combine a Review and a Validation of the same use cases. TrailCheck doesn't check this, and unrelated jobs give a misleading report.
+   The server returns `202` with a new job ID: the Fix job's.
 
-2. Wait for the Combined job, then send `GET` requests to `/jobs/<jobId>/report` and `/jobs/<jobId>/fix` to save its files.
-
-   Send this header:
-
-   | Header | Required | What to send |
-   | --- | --- | --- |
-   | `Authorization` | Yes | `Bearer <your TrailCheck API key>` |
+2. Wait for the Fix job, then send a `GET` request to `/jobs/<jobId>/fix`, with the `jobId` from step 1 above, to save the fix file.
 
    ```bash
    # ...Code from previous step
-   wait_for "$COMBINED_JOB_ID"
-   curl -sf "https://agent-server-production-a722.up.railway.app/jobs/$COMBINED_JOB_ID/report" -H "Authorization: Bearer $TRAILCHECK_API_KEY" -o combined-report.md
-   curl -sf "https://agent-server-production-a722.up.railway.app/jobs/$COMBINED_JOB_ID/fix" -H "Authorization: Bearer $TRAILCHECK_API_KEY" -o combined-fix.md
+   wait_for "$FIX_JOB_ID"
+   curl -sf "https://agent-server-production-a722.up.railway.app/jobs/$FIX_JOB_ID/fix" -H "Authorization: Bearer $TRAILCHECK_API_KEY" -o fix.md
    ```
 
-**Note:** If a job fails, the jobs before it still have their files. Send the same `GET` requests with the ID of the latest job that completed. For example, if the Combined job fails, use `$VALIDATION_JOB_ID`.
+   If the Fix job's `status` is `Partial`, the fix file stopped partway. Finish it as described in [Finish a partial fix file](./PARTIAL-FIX-FILE.md), with the `jobId` from step 1 above. If it's `Failed`, `failureDetails` in the job info says why and what to do.
 
-### Generate the fix file
-
-If the job info has a `fixFileStatus`, the report exists but the fix file doesn't. The job is still Completed. To generate the fix file, call Generate Fix File (`POST /jobs/<jobId>/fix`) with the `Authorization`, `x-model-key`, and `Content-Type` headers and an `aiModel` body with `primaryName`. This doesn't use a call from your plan. It keeps the same job ID. The job stays Completed while the fix file is written, so wait until `fixFileStatus` is no longer `writing the fix file`, then get the fix file:
-
-```bash
-curl -s -X POST "https://agent-server-production-a722.up.railway.app/jobs/$COMBINED_JOB_ID/fix" \
-  -H "Authorization: Bearer $TRAILCHECK_API_KEY" \
-  -H "x-model-key: $MODEL_KEY" \
-  -H "Content-Type: application/json" \
-  -d '{ "aiModel": { "primaryName": "claude-sonnet-5-5" } }'
-while [ "$(curl -s "https://agent-server-production-a722.up.railway.app/jobs/$COMBINED_JOB_ID/info" -H "Authorization: Bearer $TRAILCHECK_API_KEY" | jq -r '.fixFileStatus // ""')" = "writing the fix file" ]; do sleep 60; done
-curl -sf "https://agent-server-production-a722.up.railway.app/jobs/$COMBINED_JOB_ID/fix" -H "Authorization: Bearer $TRAILCHECK_API_KEY" -o combined-fix.md
-```
+**Note:** If a job fails, the jobs before it still have their files. For example, if the Fix job fails, the Validation's combined report is still at `/jobs/<jobId>/report`, with the `jobId` from Step 4.
 
 ## Step 6: Apply the fix file
 
-In this step, you'll hand the fix file to your coding agent. `combined-fix.md` is written for a coding agent to follow, and it holds the fixes for the gaps in the report.
+In this step, you'll hand the fix file to your coding agent. `fix.md` is written for a coding agent to follow, and it holds the fixes for the gaps in the report.
 
-1. Get the fix file to your coding agent:
-
-   - **If an agent ran the calls for you:** It already has the fix file. Go to the next step and stay in the same session.
-   - **If you ran the calls yourself:** Copy `combined-fix.md` into the repo where your docs and spec live.
+1. Make sure `fix.md` is in the repo where your docs and spec live. It's saved in the folder the calls ran from. If that folder isn't the docs repo, copy `fix.md` there. If an agent ran the calls for you, it already has the fix file, so you can stay in the same session.
 
 2. Choose a run mode. If you don't name one, the agent asks which one you want.
 
@@ -366,7 +361,7 @@ In this step, you'll hand the fix file to your coding agent. `combined-fix.md` i
    | Docs only | `Run the fix file. Docs only.` | Asks about your docs guidelines, fixes only docs, sample and spec issues, then asks you about anything unclear. Opens one docs PR. Issues that need an engineer go in a notes file in the PR. |
    | Prove everything | `Run the fix file. Prove everything.` | Explains each issue and shows you the details to decide on before changing anything. It offers to open a PR once it has gone through every issue. |
 
-   In every mode, the agent treats the fix file as leads, not facts. It checks each issue in your repo first and skips any that are already fixed.
+   In every mode, the agent treats the fix file as leads, not facts. It checks each issue in your repo first and skips any that don't actually need to be fixed.
 
 3. Ask your coding agent to apply the fixes in the run mode you chose. If you're starting a new session, start it in the repo with your docs and spec. For example, with Claude Code:
 
@@ -375,8 +370,6 @@ In this step, you'll hand the fix file to your coding agent. `combined-fix.md` i
    ```
 
 4. Review the agent's recommended changes, and make any required edits/changes. Then publish your updated docs and spec.
-
-**Tip:** To confirm the fixes worked, run the check again. See [Next steps](#next-steps).
 
 ## Full code
 
@@ -396,7 +389,7 @@ wait_for() {
     sleep 60
   done
   echo "$info" | jq .
-  [ "$job_status" = "Completed" ]
+  [ "$job_status" = "Completed" ] || [ "$job_status" = "Partial" ]
 }
 
 # Review
@@ -426,24 +419,27 @@ echo "Validation job: $VALIDATION_JOB_ID"
 
 wait_for "$VALIDATION_JOB_ID"
 
-# Combined
-export COMBINED_JOB_ID=$(curl -s -X POST "https://agent-server-production-a722.up.railway.app/combine" \
+# Fix job
+export FIX_JOB_ID=$(curl -s -X POST "https://agent-server-production-a722.up.railway.app/fix" \
   -H "Authorization: Bearer $TRAILCHECK_API_KEY" \
   -H "x-model-key: $MODEL_KEY" \
   -H "Content-Type: application/json" \
   -d '{
-    "priorReport": { "jobIds": ["'"$REVIEW_JOB_ID"'", "'"$VALIDATION_JOB_ID"'"] },
+    "priorReport": { "jobId": "'"$VALIDATION_JOB_ID"'" },
     "aiModel": { "primaryName": "claude-sonnet-5-5" }
   }' | jq -r '.jobId // .error')
-echo "Combined job: $COMBINED_JOB_ID"
+echo "Fix job: $FIX_JOB_ID"
 
-wait_for "$COMBINED_JOB_ID"
-curl -sf "https://agent-server-production-a722.up.railway.app/jobs/$COMBINED_JOB_ID/report" -H "Authorization: Bearer $TRAILCHECK_API_KEY" -o combined-report.md
-curl -sf "https://agent-server-production-a722.up.railway.app/jobs/$COMBINED_JOB_ID/fix" -H "Authorization: Bearer $TRAILCHECK_API_KEY" -o combined-fix.md
+wait_for "$FIX_JOB_ID"
+curl -sf "https://agent-server-production-a722.up.railway.app/jobs/$VALIDATION_JOB_ID/report" -H "Authorization: Bearer $TRAILCHECK_API_KEY" -o report.md
+curl -sf "https://agent-server-production-a722.up.railway.app/jobs/$FIX_JOB_ID/fix" -H "Authorization: Bearer $TRAILCHECK_API_KEY" -o fix.md
+if [ "$(curl -s "https://agent-server-production-a722.up.railway.app/jobs/$FIX_JOB_ID/info" -H "Authorization: Bearer $TRAILCHECK_API_KEY" | jq -r .status)" = "Partial" ]; then
+  echo "The fix file stopped partway. To finish it: bash finish-fix.sh $FIX_JOB_ID (see PARTIAL-FIX-FILE.md)"
+fi
 ```
 
 ## Next steps
 
-- **Run it again after you fix things.** Start a new Review with `"priorReport": { "jobId": "<Review job ID>" }`. It keeps the earlier use cases and adds any new `resources` you send. This works only for a job that has a report.
 - **Check against your own style guide.** Send `guidelines`, your API style guide as a Markdown string, on the Review start.
-- **Watch your call count.** Each start uses one call from your plan, and a job that ends with no report gives the call back. `GET /balance` shows how many you have left. Fetching files and writing a fix file are free. Jobs stay on the host for 3 months.
+- **Review the notes.** Your coding agent leaves notes on what it couldn't settle on its own: questions to answer, and issues that need an engineer. Look into anything that needs more research or sign-off from another person.
+- **Run it again after you fix things.** Start a new Review with the `jobId` from Step 2 in `priorReport.jobId`. It keeps the earlier use cases and adds any new `resources` you send.
