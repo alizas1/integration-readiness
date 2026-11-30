@@ -277,3 +277,7 @@ if [ "$job_status" = "Partial" ]; then
   echo "The fix file stopped partway. To finish it: bash finish-fix.sh $FIX_JOB_ID (see PARTIAL-FIX-FILE.md)"
 fi
 ```
+
+## Run it with an agent
+
+To have your coding agent run these steps, point it at the workflow in [arazzo.yaml](./arazzo.yaml) for the job that was cut off: `split-validation-and-combine` for a Validation, or `split-review-and-combine` for a Review. Each one starts the two smaller jobs, combines them, and generates the fix file.
