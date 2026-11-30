@@ -1,4 +1,4 @@
-# Make your API agent-ready with TrailCheck
+# Get started with TrailCheck
 
 Your API documentation and resources might be fine for a human developer and still stop an AI agent cold. Agents don't ask questions; they guess, and those guesses become broken integrations. TrailCheck shows you exactly where agents get stuck on your API and gives you the fixes to close each gap.
 
@@ -288,7 +288,7 @@ In this step, you'll start a Validation. A Validation runs a cold build: an agen
    # Code in next step goes here...
    ```
 
-   Because this Validation starts from your Review, its job info has `includesReviewFindings`, and its report is the combined report: the Review's findings and the Validation's, in one report. If it has `mergeNote` instead, the report has only the Validation's findings. To get them in one report, see [Get one report from jobs that split your use cases](./COMBINE-JOBS.md).
+   Because this Validation starts from your Review, its job info has `includesReviewFindings`, and its report is the combined report: the Review's findings and the Validation's, in one report. If it has `mergeNote` instead, the report has only the Validation's findings. To get them in one report, combine them, as described in [When a report is cut off at the AI reply limit: Start a Combined job](./REPORT-TOO-LONG.md#step-4-start-a-combined-job).
 
    **Optional:** To get the Validation's report, send a `GET` request to `/jobs/<jobId>/report`, with the `jobId` from step 1 above and your `Authorization` header.
 
@@ -343,7 +343,7 @@ In this step, you'll start a Fix job. It writes one fix file from the Validation
    curl -sf "https://agent-server-production-a722.up.railway.app/jobs/$FIX_JOB_ID/fix" -H "Authorization: Bearer $TRAILCHECK_API_KEY" -o fix.md
    ```
 
-   If the Fix job's `status` is `Partial`, the fix file stopped partway. Finish it with [Finish a partial fix file](./PARTIAL-FIX-FILE.md), with the `jobId` from step 1 above. If it's `Failed`, `failureDetails` in the job info says why and what to do.
+   If the Fix job's `status` is `Partial`, the fix file stopped partway. Finish it as described in [Finish a partial fix file](./PARTIAL-FIX-FILE.md), with the `jobId` from step 1 above. If it's `Failed`, `failureDetails` in the job info says why and what to do.
 
 **Note:** If a job fails, the jobs before it still have their files. For example, if the Fix job fails, the Validation's combined report is still at `/jobs/<jobId>/report`, with the `jobId` from Step 4.
 

@@ -2,7 +2,7 @@
 
 A fix file is written in parts when it's too long for one AI reply. When the parts run out before every task is written, the Fix job ends with the status `Partial`: the tasks written so far are saved, and the rest are missing. This guide shows how to get the rest. Finishing a partial fix file is at no cost to your plan.
 
-The examples use `curl`, `jq` and a bash shell, with your keys in `TRAILCHECK_API_KEY` and `MODEL_KEY`, as in the [tutorial](./TUTORIAL.md).
+The examples use `curl`, `jq` and a bash shell, with your keys in `TRAILCHECK_API_KEY` and `MODEL_KEY`, as described in [Get started with TrailCheck](./TUTORIAL.md).
 
 ## Step 1: Check where the fix file stops
 
@@ -60,7 +60,7 @@ export NEXT_FIX_JOB_ID=$(curl -s -X POST "https://agent-server-production-a722.u
 echo "Fix job: $NEXT_FIX_JOB_ID"
 ```
 
-The new Fix job's info has `continuedFromJobId`, the partial Fix job's ID. If another Fix job for the same report is still running, for example because this request was sent twice, the server returns `409` with `{ "error": "the fix file is already being written" }`. That Fix job is already writing the fix file, so use it instead of starting another: its ID is the last one in `fixJobIds`, in the job info of the report job, with the `jobId` from `priorReportJobIds` in Step 1. When it ends `Completed`, get its fix file as in Step 4. When it ends `Partial`, go back to Step 1 with its ID.
+The new Fix job's info has `continuedFromJobId`, the partial Fix job's ID. If another Fix job for the same report is still running, for example because this request was sent twice, the server returns `409` with `{ "error": "the fix file is already being written" }`. That Fix job is already writing the fix file, so use it instead of starting another: its ID is the last one in `fixJobIds`, in the job info of the report job, with the `jobId` from `priorReportJobIds` in Step 1. When it ends `Completed`, get its fix file as described in Step 4. When it ends `Partial`, go back to Step 1 with its ID.
 
 ## Step 4: Check how the new Fix job ended
 
@@ -70,7 +70,7 @@ Send a `GET` request to `/jobs/<jobId>/info` once a minute, with the `jobId` fro
 | --- | --- |
 | `Completed` | The rest of the fix file is written. Go to Step 5. |
 | `Partial` | The fix file stopped partway again, a few tasks further on. Go back to Step 1, with the `jobId` from the `202` in Step 3. Each Fix job started from a partial one is at no cost to your plan. |
-| `Failed` | `failureDetails` in the job info says why, and what to do. When it says to call Generate Fix File again, start another Fix job from the same partial one, as in Step 3, with the `id` from Step 1. That one is at no cost to your plan too. When `failureCode` is `refused`, the fix file check refused a line: starting again won't help, TrailCheck staff are notified, and `failureDetails` says how to contact support. Starting a Fix job from the failed one, instead of from the partial one, writes a new fix file from the report, from task #1, and costs a call. |
+| `Failed` | `failureDetails` in the job info says why, and what to do. When it says to call Generate Fix File again, start another Fix job from the same partial one, as described in Step 3, with the `id` from Step 1. That one is at no cost to your plan too. When `failureCode` is `refused`, the fix file check refused a line: starting again won't help, TrailCheck staff are notified, and `failureDetails` says how to contact support. Starting a Fix job from the failed one, instead of from the partial one, writes a new fix file from the report, from task #1, and costs a call. |
 
 ```bash
 while [ "$(curl -s "https://agent-server-production-a722.up.railway.app/jobs/$NEXT_FIX_JOB_ID/info" -H "Authorization: Bearer $TRAILCHECK_API_KEY" | jq -r .status)" = "In progress" ]; do sleep 60; done
@@ -87,7 +87,7 @@ curl -sf "https://agent-server-production-a722.up.railway.app/jobs/$NEXT_FIX_JOB
 
 ## Step 6: Apply the fix file
 
-Hand `fix.md` to your coding agent, and choose a run mode, as in [Step 6 of the tutorial](./TUTORIAL.md#step-6-apply-the-fix-file).
+Hand `fix.md` to your coding agent, and choose a run mode, as described in [Get started with TrailCheck: Apply the fix file](./TUTORIAL.md#step-6-apply-the-fix-file).
 
 ## Full code
 
