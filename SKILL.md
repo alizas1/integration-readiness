@@ -8,7 +8,7 @@ description: >
 
 # TrailCheck API
 
-Written **2026-09-16**. Updated **2026-11-26**.
+Written **2026-09-16**. Updated **2026-11-30**.
 
 How an API key customer’s agent calls the host. Contract: [`openapi.yaml`](./openapi.yaml). Sequences and handoffs: [`arazzo.yaml`](./arazzo.yaml).
 
@@ -61,7 +61,7 @@ Calls left: `GET /balance`, with the same `Authorization` header. Checking doesn
 
 Note: At the moment, the cold build is a paper build only: the agent works through the use cases from your resources. It doesn't run code or send authenticated requests to your API.
 
-Typical order: Review → Validation → Fix. A Validation that starts from a Review returns the combined report: the Review's findings and the Validation's, in one report. A Fix job started from the Validation then writes one fix file for both. That workflow in [`arazzo.yaml`](./arazzo.yaml) is `review-then-validation-then-fix`. Pieces: `review`, `validation`, `generate-fix`, `fetch-fix`, `combined`, `combine-jobs`, `run-again`, `check-and-fetch`. Combine is an optional call available for non-standard flows: use it to join jobs yourself, for example when use cases for the same resources were split into two Reviews, or into two Validations from one Review. The Combined call is intended for jobs about the same resources, but the host does not check this. Pass one or more Review jobs, plus any related Validation jobs. Unrelated jobs will combine to create a misleading report.
+Typical order: Review → Validation → Fix. A Validation that starts from a Review returns the combined report: the Review's findings and the Validation's, in one report. A Fix job started from the Validation then writes one fix file for both. That workflow in [`arazzo.yaml`](./arazzo.yaml) is `review-then-validation-then-fix`. Pieces: `review`, `validation`, `generate-fix`, `fetch-fix`, `combined`, `combine-jobs`, `run-again`, `check-and-fetch`. When a job goes wrong: `finish-partial-fix` when a Fix job ends `Partial`, `split-validation-and-combine` when a Validation fails with `failureCode` `reply_limit`, and `split-review-and-combine` when a Review does. Combine is an optional call available for non-standard flows: use it to join jobs yourself, for example when use cases for the same resources were split into two Reviews, or into two Validations from one Review. The Combined call is intended for jobs about the same resources, but the host does not check this. Pass one or more Review jobs, plus any related Validation jobs. Unrelated jobs will combine to create a misleading report.
 
 ## What comes back
 

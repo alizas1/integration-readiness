@@ -1,9 +1,9 @@
 arazzo: 1.0.1
 info:
   title: TrailCheck API
-  version: "2026-11-27"
+  version: "2026-11-30"
   description: |
-    Written **2026-09-16**. Updated **2026-11-27**.
+    Written **2026-09-16**. Updated **2026-11-30**.
 
     Machine-readable flows for the TrailCheck API. Step order and handoffs
     (`jobId` from the 202 into later GETs and `priorReport`).
@@ -13,8 +13,14 @@ info:
     starts from a Review returns the combined report, and a Fix job from the Validation writes one
     fix file for both.
 
-    `GET /jobs/{jobId}/info` is not in these sequences. It is a separate call
-    (`getJobInfo`) when the caller wants status, `score`, or `scoreStatus`.
+    When a job goes wrong:
+    - A Fix job ended `Partial`: `finish-partial-fix`.
+    - A Validation failed with `failureCode` `reply_limit`: `split-validation-and-combine`.
+    - A Review failed with `failureCode` `reply_limit`: `split-review-and-combine`.
+
+    Every wait asks once a minute. Once the job is no longer In progress, each step says what to do
+    for each way it can end. For a failed job, get the job info (`GET /jobs/{jobId}/info`) and do what
+    `failureDetails` says: it differs by reason, and starting the job again isn't always the answer.
 
     Customer starts send `aiModel` on the body at runtime (`primaryName` required).
     This file does not hold keys.
@@ -23,9 +29,36 @@ sourceDescriptions:
     url: ./openapi.yaml
     type: openapi
 
+components:
+  failureActions:
+    waitWhileInProgress:
+      name: waitWhileInProgress
+      type: retry
+      retryAfter: 60
+      retryLimit: 120
+      criteria:
+        - condition: $statusCode == 409
+    endIfNoFile:
+      name: endIfNoFile
+      type: end
+      criteria:
+        - condition: $statusCode == 404
+    waitWhileStatusInProgress:
+      name: waitWhileStatusInProgress
+      type: retry
+      retryAfter: 60
+      retryLimit: 120
+      criteria:
+        - condition: $response.body#/status == 'In progress'
+    endIfFailed:
+      name: endIfFailed
+      type: end
+      criteria:
+        - condition: $response.body#/status == 'Failed'
+
 workflows:
   - workflowId: review
-    summary: A through read-through of the published docs and spec based on use cases.
+    summary: A thorough read-through of the published docs and spec based on use cases.
     description: |
       Writes `report.md`. `POST /review` with `resources`.
       Keep `jobId` from the 202. The job list (`GET /jobs`) is how to find that id again.
@@ -41,11 +74,21 @@ workflows:
           type: string
         specified:
           type: array
+          description: useCases.specified. Titles of use cases to check, up to 4.
           items:
             type: string
+        max:
+          type: integer
+          minimum: 1
+          maximum: 4
+          description: useCases.max. How many use cases to check in all. Default 4.
         guidelines:
           type: string
           description: Markdown of their API conventions. Omit when they have none.
+        notifyEmail:
+          type: string
+          format: email
+          description: An email address to notify when the job ends.
     outputs:
       jobId: $steps.start.outputs.jobId
     steps:
@@ -58,18 +101,21 @@ workflows:
             resources: $inputs.resources
             title: $inputs.title
             guidelines: $inputs.guidelines
+            notifyEmail: $inputs.notifyEmail
             useCases:
               specified: $inputs.specified
+              max: $inputs.max
         successCriteria:
           - condition: $statusCode == 202
         outputs:
-          jobId: $response.body.jobId
+          jobId: $response.body#/jobId
       - stepId: getReport
         description: |
-          GET /jobs/{jobId}/report. 200 the report.
-          409 `{ "error": "job is in progress" }` while In progress: wait and ask again.
-          404 `{ "error": "not found" }` unknown jobId. 404 `{ "error": "this job failed, so it has no report" }`.
-          There is no rate limit. Wait once a minute between GETs.
+          GET /jobs/{jobId}/report, once a minute while 409 `{ "error": "job is in progress" }`.
+          200: the report. The job is Completed.
+          404 `{ "error": "this job failed, no report available" }`: get the job info.
+          With `failureCode` `reply_limit`, run `split-review-and-combine` with this job's ID.
+          Otherwise, do what `failureDetails` says.
         operationId: getJobReport
         parameters:
           - name: jobId
@@ -78,11 +124,8 @@ workflows:
         successCriteria:
           - condition: $statusCode == 200
         onFailure:
-          - name: waitForReport
-            type: retry
-            retryLimit: 120
-            criteria:
-              - condition: $statusCode == 409
+          - reference: $components.failureActions.waitWhileInProgress
+          - reference: $components.failureActions.endIfNoFile
 
   - workflowId: check-and-fetch
     summary: The report from a job that already exists.
@@ -100,9 +143,14 @@ workflows:
     steps:
       - stepId: getReport
         description: |
-          GET /jobs/{jobId}/report. 200 the report.
-          409 `{ "error": "job is in progress" }` while In progress: wait and ask again.
-          404 `{ "error": "not found" }` unknown jobId. 404 `{ "error": "this job failed, no report available" }`.
+          GET /jobs/{jobId}/report, once a minute while 409 `{ "error": "job is in progress" }`.
+          200: the report. The job is Completed.
+          404 `{ "error": "not found" }`: unknown jobId.
+          404 `{ "error": "Fix job ID passed for a report. ..." }`: the text names the job the report is on.
+          404 `{ "error": "this job failed, no report available" }`: get the job info.
+          With `failureCode` `reply_limit`, run `split-validation-and-combine` (a Validation) or
+          `split-review-and-combine` (a Review). For a Combined job, generate a fix file from each
+          job's own report. Otherwise, do what `failureDetails` says.
         operationId: getJobReport
         parameters:
           - name: jobId
@@ -111,17 +159,14 @@ workflows:
         successCriteria:
           - condition: $statusCode == 200
         onFailure:
-          - name: waitForReport
-            type: retry
-            retryLimit: 120
-            criteria:
-              - condition: $statusCode == 409
+          - reference: $components.failureActions.waitWhileInProgress
+          - reference: $components.failureActions.endIfNoFile
 
   - workflowId: fetch-fix
     summary: The fix file from a Fix job that already exists.
     description: |
-      GET /jobs/{jobId}/fix with a Fix job's ID. Waits while the Fix job is In progress.
-      On a Partial Fix job, the file stops partway: its beginning says where and how to generate the rest.
+      GET /jobs/{jobId}/fix with a Fix job's ID, then its status.
+      When the status is `Partial`, the fix file stopped partway: run `finish-partial-fix` with this Fix job's ID.
     inputs:
       type: object
       required: [jobId]
@@ -130,12 +175,16 @@ workflows:
           type: string
           format: uuid
           description: The Fix job's ID.
+    outputs:
+      status: $steps.getStatus.outputs.status
     steps:
       - stepId: getFix
         description: |
-          GET /jobs/{jobId}/fix. 200 the fix file.
-          409 `{ "error": "job is in progress" }` while In progress: wait and ask again.
-          404 `{ "error": "this job failed, no fix file available" }`: see failureDetails in the job info.
+          GET /jobs/{jobId}/fix, once a minute while 409 `{ "error": "job is in progress" }`.
+          200: the fix file.
+          404 `{ "error": "this job failed, no fix file available" }`: get the job info, and do what
+          `failureDetails` says. When `failureCode` is `refused`, starting again won't help:
+          `failureDetails` says how to contact support.
           404 `{ "error": "Review job ID passed for a fix file. ..." }`: the ID is not a Fix job's; the text names the Fix job to use.
         operationId: getJobFix
         parameters:
@@ -145,18 +194,29 @@ workflows:
         successCriteria:
           - condition: $statusCode == 200
         onFailure:
-          - name: waitForFix
-            type: retry
-            retryLimit: 120
-            criteria:
-              - condition: $statusCode == 409
+          - reference: $components.failureActions.waitWhileInProgress
+          - reference: $components.failureActions.endIfNoFile
+      - stepId: getStatus
+        description: |
+          GET /jobs/{jobId}/info. `status` `Completed`: the fix file is whole.
+          `Partial`: run `finish-partial-fix` with this Fix job's ID.
+        operationId: getJobInfo
+        parameters:
+          - name: jobId
+            in: path
+            value: $inputs.jobId
+        successCriteria:
+          - condition: $statusCode == 200
+        outputs:
+          status: $response.body#/status
 
   - workflowId: generate-fix
     summary: Generate Fix File, from a job's report.
     description: |
-      POST /fix with priorReport.jobId: the Review, Validation or Combined job whose report the fix file should be based on, or a Partial Fix job to finish it.
+      POST /fix with priorReport.jobId: the Review, Validation or Combined job whose report the fix file should be based on.
+      To finish a Partial Fix job, use `finish-partial-fix`.
       The 202 has a new job ID: the Fix job. Its fix file is at GET /jobs/{Fix job ID}/fix.
-      Uses a call. Finishing a Partial Fix job doesn't.
+      Costs one call. If no fix file is saved, the call is given back.
       One Fix job at a time per report: a second one while it runs → 409 `{ "error": "the fix file is already being written" }`.
     inputs:
       type: object
@@ -165,27 +225,38 @@ workflows:
         jobId:
           type: string
           format: uuid
-          description: The job whose report the fix file should be based on, or a Partial Fix job.
+          description: The job whose report the fix file should be based on.
+        notifyEmail:
+          type: string
+          format: email
+          description: An email address to notify when the job ends. Default the address on the job in jobId.
     outputs:
       fixJobId: $steps.start.outputs.jobId
+      fixStatus: $steps.getStatus.outputs.status
     steps:
       - stepId: start
-        description: POST /fix. Expected 202 `{ "jobId" }`, the new Fix job's ID.
+        description: |
+          POST /fix. Expected 202 `{ "jobId" }`, the new Fix job's ID.
+          409 `{ "error": "the fix file is already being written" }`: a Fix job for this report is running.
+          Use it instead of starting another: its ID is the last one in `fixJobIds` in this report job's info.
         operationId: postFix
         requestBody:
           contentType: application/json
           payload:
             priorReport:
               jobId: $inputs.jobId
+            notifyEmail: $inputs.notifyEmail
         successCriteria:
           - condition: $statusCode == 202
         outputs:
-          jobId: $response.body.jobId
+          jobId: $response.body#/jobId
       - stepId: getFix
         description: |
-          GET /jobs/{jobId}/fix with the Fix job's ID. 200 the fix file.
-          409 `{ "error": "job is in progress" }` while In progress: wait and ask again.
-          404 `{ "error": "this job failed, no fix file available" }`: see failureDetails in the job info.
+          GET /jobs/{jobId}/fix with the Fix job's ID, once a minute while 409 `{ "error": "job is in progress" }`.
+          200: the fix file.
+          404 `{ "error": "this job failed, no fix file available" }`: get the job info, and do what
+          `failureDetails` says. When `failureCode` is `refused`, starting again won't help:
+          `failureDetails` says how to contact support.
         operationId: getJobFix
         parameters:
           - name: jobId
@@ -194,11 +265,109 @@ workflows:
         successCriteria:
           - condition: $statusCode == 200
         onFailure:
-          - name: waitForFix
-            type: retry
-            retryLimit: 120
-            criteria:
-              - condition: $statusCode == 409
+          - reference: $components.failureActions.waitWhileInProgress
+          - reference: $components.failureActions.endIfNoFile
+      - stepId: getStatus
+        description: |
+          GET /jobs/{jobId}/info with the Fix job's ID. `status` `Completed`: the fix file is whole.
+          `Partial`: the fix file stopped partway. Run `finish-partial-fix` with the Fix job's ID.
+        operationId: getJobInfo
+        parameters:
+          - name: jobId
+            in: path
+            value: $steps.start.outputs.jobId
+        successCriteria:
+          - condition: $statusCode == 200
+        outputs:
+          status: $response.body#/status
+
+  - workflowId: finish-partial-fix
+    summary: The rest of a fix file that stopped partway, at no cost to the plan.
+    description: |
+      For a Fix job whose status is `Partial`: the tasks written so far are saved, and the rest are missing.
+      Gets the partial fix file, then starts a Fix job from it to write the rest. That Fix job doesn't use a call.
+      One round per run. When it ends:
+      - `Completed`: the fix file has every task, and replaces the partial one.
+      - `Partial`: it stopped partway again, a few tasks further on. Run this workflow again with `fixJobId` from its outputs.
+      - `Failed`: get the job info, and do what `failureDetails` says. When it says to call Generate Fix File again,
+        run this workflow again with the same `partialFixJobId`. When `failureCode` is `refused`, starting again won't help:
+        `failureDetails` says how to contact support. Starting a Fix job from the failed one, instead of from the partial one,
+        writes a new fix file from task #1 and costs a call.
+      Guide: Finish a partial fix file (`PARTIAL-FIX-FILE.md`).
+    inputs:
+      type: object
+      required: [partialFixJobId]
+      properties:
+        partialFixJobId:
+          type: string
+          format: uuid
+          description: The ID of the Fix job whose status is `Partial`. `GET /jobs?type=Fix&status=Partial` lists them.
+        notifyEmail:
+          type: string
+          format: email
+          description: An email address to notify when the new Fix job ends.
+    outputs:
+      fixJobId: $steps.start.outputs.jobId
+      status: $steps.waitForFix.outputs.status
+    steps:
+      - stepId: getPartialFix
+        description: |
+          GET /jobs/{jobId}/fix with the partial Fix job's ID. 200: every task written so far.
+          The beginning of the file says where it stops. The tasks in it can be worked through now.
+        operationId: getJobFix
+        parameters:
+          - name: jobId
+            in: path
+            value: $inputs.partialFixJobId
+        successCriteria:
+          - condition: $statusCode == 200
+      - stepId: start
+        description: |
+          POST /fix with the partial Fix job's ID. Expected 202 `{ "jobId" }`, with no `remainingCalls`: it doesn't use a call.
+          409 `{ "error": "the fix file is already being written" }`: another Fix job for the same report is running,
+          for example because this request was sent twice. Use it instead of starting another: its ID is the last one
+          in `fixJobIds`, in the info of the report job named in the partial Fix job's `priorReportJobIds`.
+        operationId: postFix
+        requestBody:
+          contentType: application/json
+          payload:
+            priorReport:
+              jobId: $inputs.partialFixJobId
+            notifyEmail: $inputs.notifyEmail
+        successCriteria:
+          - condition: $statusCode == 202
+        outputs:
+          jobId: $response.body#/jobId
+      - stepId: waitForFix
+        description: |
+          GET /jobs/{jobId}/info with the new Fix job's ID, once a minute while `status` is `In progress`.
+          `Failed`: the workflow ends. See this workflow's description.
+        operationId: getJobInfo
+        parameters:
+          - name: jobId
+            in: path
+            value: $steps.start.outputs.jobId
+        successCriteria:
+          - condition: $statusCode == 200
+          - condition: $response.body#/status != 'In progress'
+          - condition: $response.body#/status != 'Failed'
+        onFailure:
+          - reference: $components.failureActions.waitWhileStatusInProgress
+          - reference: $components.failureActions.endIfFailed
+        outputs:
+          status: $response.body#/status
+      - stepId: getFix
+        description: |
+          GET /jobs/{jobId}/fix with the new Fix job's ID. 200: the fix file.
+          `Completed`: every task, the ones from the partial file and the rest.
+          `Partial`: more tasks than before, still not all. Run this workflow again with this Fix job's ID.
+        operationId: getJobFix
+        parameters:
+          - name: jobId
+            in: path
+            value: $steps.start.outputs.jobId
+        successCriteria:
+          - condition: $statusCode == 200
 
   - workflowId: run-again
     summary: Rerun of a Review, based on a prior Review. Uses the same use cases as the original.
@@ -222,11 +391,21 @@ workflows:
           type: string
         specified:
           type: array
+          description: useCases.specified. Titles of use cases to check, up to 4.
           items:
             type: string
+        max:
+          type: integer
+          minimum: 1
+          maximum: 4
+          description: useCases.max. How many use cases to check in all. Default 4.
         guidelines:
           type: string
           description: Markdown of their API conventions. Omit to keep the prior Review's guidelines when that job had them.
+        notifyEmail:
+          type: string
+          format: email
+          description: An email address to notify when the job ends.
     outputs:
       jobId: $steps.start.outputs.jobId
     steps:
@@ -241,13 +420,21 @@ workflows:
             resources: $inputs.resources
             title: $inputs.title
             guidelines: $inputs.guidelines
+            notifyEmail: $inputs.notifyEmail
             useCases:
               specified: $inputs.specified
+              max: $inputs.max
         successCriteria:
           - condition: $statusCode == 202
         outputs:
-          jobId: $response.body.jobId
+          jobId: $response.body#/jobId
       - stepId: getReport
+        description: |
+          GET /jobs/{jobId}/report, once a minute while 409 `{ "error": "job is in progress" }`.
+          200: the report. The job is Completed.
+          404 `{ "error": "this job failed, no report available" }`: get the job info.
+          With `failureCode` `reply_limit`, run `split-review-and-combine` with this job's ID.
+          Otherwise, do what `failureDetails` says.
         operationId: getJobReport
         parameters:
           - name: jobId
@@ -256,19 +443,16 @@ workflows:
         successCriteria:
           - condition: $statusCode == 200
         onFailure:
-          - name: waitForReport
-            type: retry
-            retryLimit: 120
-            criteria:
-              - condition: $statusCode == 409
+          - reference: $components.failureActions.waitWhileInProgress
+          - reference: $components.failureActions.endIfNoFile
 
   - workflowId: validation
-    summary: A real build of the use cases.
+    summary: A paper build of the use cases, from the resources only.
     description: |
       Writes `report.md` and `path.md`. When it starts from a Review, `report.md` is the combined report: the Review's findings and the Validation's, in one report.
       Note: At the moment, the cold build is a paper build only: the agent works through the use cases from your resources. It doesn't run code or send authenticated requests to your API.
       `POST /validation` with `priorReport.jobId` of a Review that has `report.md`.
-      To run a Validation again, that id is the previous Validation job.
+      To run a Validation again, that id is the previous Validation or Combined job. To start a failed Validation again, it's the failed Validation.
     inputs:
       type: object
       required: [reviewJobId]
@@ -276,7 +460,7 @@ workflows:
         reviewJobId:
           type: string
           format: uuid
-          description: Review job id, or a previous Validation job id to run again.
+          description: Review job id, or a previous Validation or Combined job id to run again, or a failed Validation id to start it again.
         resources:
           type: array
           items:
@@ -285,8 +469,23 @@ workflows:
           type: string
         specified:
           type: array
+          description: useCases.specified. More use cases, as titles. Added to the prior job's use cases.
           items:
             type: string
+        max:
+          type: integer
+          minimum: 1
+          maximum: 4
+          description: useCases.max. How many use cases to check in all. Default 4. The ones named in ids and specified are checked first.
+        ids:
+          type: array
+          description: useCases.ids. Use case IDs from the prior job's useCaseRecords, for example uc-1. With no max, only those are checked.
+          items:
+            type: string
+        notifyEmail:
+          type: string
+          format: email
+          description: An email address to notify when the job ends.
     outputs:
       jobId: $steps.start.outputs.jobId
     steps:
@@ -300,13 +499,22 @@ workflows:
               jobId: $inputs.reviewJobId
             resources: $inputs.resources
             title: $inputs.title
+            notifyEmail: $inputs.notifyEmail
             useCases:
               specified: $inputs.specified
+              max: $inputs.max
+              ids: $inputs.ids
         successCriteria:
           - condition: $statusCode == 202
         outputs:
-          jobId: $response.body.jobId
+          jobId: $response.body#/jobId
       - stepId: getReport
+        description: |
+          GET /jobs/{jobId}/report, once a minute while 409 `{ "error": "job is in progress" }`.
+          200: the report. The job is Completed.
+          404 `{ "error": "this job failed, no report available" }`: get the job info.
+          With `failureCode` `reply_limit`, run `split-validation-and-combine` with the Review's ID from `priorReportJobIds`.
+          Otherwise, do what `failureDetails` says.
         operationId: getJobReport
         parameters:
           - name: jobId
@@ -315,11 +523,8 @@ workflows:
         successCriteria:
           - condition: $statusCode == 200
         onFailure:
-          - name: waitForReport
-            type: retry
-            retryLimit: 120
-            criteria:
-              - condition: $statusCode == 409
+          - reference: $components.failureActions.waitWhileInProgress
+          - reference: $components.failureActions.endIfNoFile
       - stepId: getPath
         description: |
           GET /jobs/{jobId}/path. 200 the path file.
@@ -332,16 +537,12 @@ workflows:
         successCriteria:
           - condition: $statusCode == 200
         onFailure:
-          - name: waitForPath
-            type: retry
-            retryLimit: 120
-            criteria:
-              - condition: $statusCode == 409
+          - reference: $components.failureActions.waitWhileInProgress
 
   - workflowId: combined
     summary: One Combined report from a Review job and a Validation job.
     description: |
-      Writes `report.md`. `path.md` stays on the Validation job. Optional: a Validation that starts from a Review already returns the combined report. Use this when the Validation's job info has `mergeNote`.
+      Writes `report.md`. `path.md` stays on the Validation job. Optional: a Validation that starts from a Review already returns the combined report. Use this when the Validation's job info has `mergeNote`. The first `/combine` after a `mergeNote` is free.
       Intended for jobs about the same resources. The host does not check.
       Unrelated jobs will combine to create a misleading report.
     inputs:
@@ -356,6 +557,10 @@ workflows:
           format: uuid
         title:
           type: string
+        notifyEmail:
+          type: string
+          format: email
+          description: An email address to notify when the job ends.
     outputs:
       jobId: $steps.start.outputs.jobId
     steps:
@@ -370,11 +575,17 @@ workflows:
                 - $inputs.reviewJobId
                 - $inputs.validationJobId
             title: $inputs.title
+            notifyEmail: $inputs.notifyEmail
         successCriteria:
           - condition: $statusCode == 202
         outputs:
-          jobId: $response.body.jobId
+          jobId: $response.body#/jobId
       - stepId: getReport
+        description: |
+          GET /jobs/{jobId}/report, once a minute while 409 `{ "error": "job is in progress" }`.
+          200: the combined report.
+          404 `{ "error": "this job failed, no report available" }`: get the job info, and do what `failureDetails` says.
+          With `failureCode` `reply_limit`, generate a fix file from each job's own report.
         operationId: getJobReport
         parameters:
           - name: jobId
@@ -383,16 +594,14 @@ workflows:
         successCriteria:
           - condition: $statusCode == 200
         onFailure:
-          - name: waitForReport
-            type: retry
-            retryLimit: 120
-            criteria:
-              - condition: $statusCode == 409
+          - reference: $components.failureActions.waitWhileInProgress
+          - reference: $components.failureActions.endIfNoFile
 
   - workflowId: combine-jobs
     summary: One Combined report from a list of jobs, for example two Reviews that split a job's use cases.
     description: |
-      Writes `report.md`. Pass one or more Review jobs, plus any related Validation jobs. If a Validation's report already includes the Review's findings, they aren't counted twice.
+      Writes `report.md`. Pass at least two jobs: one or more Review jobs, plus any related Validation jobs. If a Validation's report already includes the Review's findings, they aren't counted twice.
+      With fewer than two, or with no Review → 400 `send priorReport.jobIds with one or more Review jobs, plus any Validation jobs`, and no call is used. Two Validations alone can't be combined.
       Intended for jobs about the same resources, for example two Reviews or two Validations that split the use cases. The host does not check.
       Unrelated jobs will combine to create a misleading report.
     inputs:
@@ -407,6 +616,10 @@ workflows:
             format: uuid
         title:
           type: string
+        notifyEmail:
+          type: string
+          format: email
+          description: An email address to notify when the job ends.
     outputs:
       jobId: $steps.start.outputs.jobId
     steps:
@@ -419,11 +632,17 @@ workflows:
             priorReport:
               jobIds: $inputs.jobIds
             title: $inputs.title
+            notifyEmail: $inputs.notifyEmail
         successCriteria:
           - condition: $statusCode == 202
         outputs:
-          jobId: $response.body.jobId
+          jobId: $response.body#/jobId
       - stepId: getReport
+        description: |
+          GET /jobs/{jobId}/report, once a minute while 409 `{ "error": "job is in progress" }`.
+          200: the combined report.
+          404 `{ "error": "this job failed, no report available" }`: get the job info, and do what `failureDetails` says.
+          With `failureCode` `reply_limit`, combine fewer jobs at a time, or generate a fix file from each job's own report.
         operationId: getJobReport
         parameters:
           - name: jobId
@@ -432,17 +651,410 @@ workflows:
         successCriteria:
           - condition: $statusCode == 200
         onFailure:
-          - name: waitForReport
-            type: retry
-            retryLimit: 120
-            criteria:
-              - condition: $statusCode == 409
+          - reference: $components.failureActions.waitWhileInProgress
+          - reference: $components.failureActions.endIfNoFile
+
+  - workflowId: split-validation-and-combine
+    summary: Two smaller Validations from one Review, combined into one report and one fix file.
+    description: |
+      For a Validation that failed with `failureCode` `reply_limit`: its report was too long for one AI reply.
+      Also for a closer look at some of a Review's use cases.
+      Starts two Validations from the Review, each with half of the Review's use case IDs, combines the Review and both Validations, then generates the fix file.
+      The Review's ID is in the failed Validation's `priorReportJobIds`. The use case IDs are in the Review's `useCaseRecords`
+      (`GET /jobs/{Review job ID}/info`), such as `uc-1` to `uc-4`. Numbers can skip, so use the IDs listed there.
+      Costs 4 calls: two Validations, the Combined job and the Fix job.
+      If the fix file stopped partway (`fixStatus` `Partial`), run `finish-partial-fix` with `fixJobId`.
+      Guide: When a report is cut off at the AI reply limit (`REPORT-TOO-LONG.md`).
+    inputs:
+      type: object
+      required: [reviewJobId, firstIds, secondIds]
+      properties:
+        reviewJobId:
+          type: string
+          format: uuid
+          description: The Review the failed Validation started from.
+        firstIds:
+          type: array
+          description: The use case IDs for the first Validation, for example ["uc-1", "uc-2"].
+          items:
+            type: string
+        secondIds:
+          type: array
+          description: The use case IDs for the second Validation, for example ["uc-3", "uc-4"].
+          items:
+            type: string
+        firstMax:
+          type: integer
+          minimum: 1
+          maximum: 4
+          description: useCases.max for the first Validation. Optional. Leave it out to check only the IDs in firstIds. A number bigger than the count of firstIds adds more of the Review's use cases.
+        secondMax:
+          type: integer
+          minimum: 1
+          maximum: 4
+          description: useCases.max for the second Validation. Optional. Leave it out to check only the IDs in secondIds. A number bigger than the count of secondIds adds more of the Review's use cases.
+        title:
+          type: string
+          description: A name for the Combined job.
+        notifyEmail:
+          type: string
+          format: email
+          description: An email address to notify when each job ends.
+    outputs:
+      validationAJobId: $steps.startValidationA.outputs.jobId
+      validationBJobId: $steps.startValidationB.outputs.jobId
+      combinedJobId: $steps.combine.outputs.jobId
+      fixJobId: $steps.startFix.outputs.jobId
+      fixStatus: $steps.getFixStatus.outputs.status
+    steps:
+      - stepId: startValidationA
+        description: POST /validation with the Review's ID and the first half of the use case IDs. Expected 202 `{ "jobId" }`.
+        operationId: postValidation
+        requestBody:
+          contentType: application/json
+          payload:
+            priorReport:
+              jobId: $inputs.reviewJobId
+            notifyEmail: $inputs.notifyEmail
+            useCases:
+              max: $inputs.firstMax
+              ids: $inputs.firstIds
+        successCriteria:
+          - condition: $statusCode == 202
+        outputs:
+          jobId: $response.body#/jobId
+      - stepId: startValidationB
+        description: POST /validation with the Review's ID and the second half of the use case IDs. Expected 202 `{ "jobId" }`.
+        operationId: postValidation
+        requestBody:
+          contentType: application/json
+          payload:
+            priorReport:
+              jobId: $inputs.reviewJobId
+            notifyEmail: $inputs.notifyEmail
+            useCases:
+              max: $inputs.secondMax
+              ids: $inputs.secondIds
+        successCriteria:
+          - condition: $statusCode == 202
+        outputs:
+          jobId: $response.body#/jobId
+      - stepId: waitForValidationA
+        description: |
+          GET /jobs/{jobId}/info with the first Validation's ID, once a minute while `status` is `In progress`.
+          `Completed`: go on. `Failed`: the workflow ends. Get the job info, and do what `failureDetails` says.
+        operationId: getJobInfo
+        parameters:
+          - name: jobId
+            in: path
+            value: $steps.startValidationA.outputs.jobId
+        successCriteria:
+          - condition: $statusCode == 200
+          - condition: $response.body#/status == 'Completed'
+        onFailure:
+          - reference: $components.failureActions.waitWhileStatusInProgress
+          - reference: $components.failureActions.endIfFailed
+      - stepId: waitForValidationB
+        description: |
+          GET /jobs/{jobId}/info with the second Validation's ID, once a minute while `status` is `In progress`.
+          `Completed`: go on. `Failed`: the workflow ends. Get the job info, and do what `failureDetails` says.
+        operationId: getJobInfo
+        parameters:
+          - name: jobId
+            in: path
+            value: $steps.startValidationB.outputs.jobId
+        successCriteria:
+          - condition: $statusCode == 200
+          - condition: $response.body#/status == 'Completed'
+        onFailure:
+          - reference: $components.failureActions.waitWhileStatusInProgress
+          - reference: $components.failureActions.endIfFailed
+      - stepId: combine
+        description: POST /combine with the Review and both Validations. Expected 202 `{ "jobId" }`.
+        operationId: postCombined
+        requestBody:
+          contentType: application/json
+          payload:
+            priorReport:
+              jobIds:
+                - $inputs.reviewJobId
+                - $steps.startValidationA.outputs.jobId
+                - $steps.startValidationB.outputs.jobId
+            title: $inputs.title
+            notifyEmail: $inputs.notifyEmail
+        successCriteria:
+          - condition: $statusCode == 202
+        outputs:
+          jobId: $response.body#/jobId
+      - stepId: getCombinedReport
+        description: |
+          GET /jobs/{jobId}/report with the Combined job's ID, once a minute while 409 `{ "error": "job is in progress" }`.
+          200: the combined report.
+          404 `{ "error": "this job failed, no report available" }`: get the job info, and do what `failureDetails` says.
+          With `failureCode` `reply_limit`, generate a fix file from each Validation's own report.
+        operationId: getJobReport
+        parameters:
+          - name: jobId
+            in: path
+            value: $steps.combine.outputs.jobId
+        successCriteria:
+          - condition: $statusCode == 200
+        onFailure:
+          - reference: $components.failureActions.waitWhileInProgress
+          - reference: $components.failureActions.endIfNoFile
+      - stepId: startFix
+        description: |
+          POST /fix with the Combined job's ID. Expected 202 `{ "jobId" }`, the new Fix job's ID.
+          409 `{ "error": "the fix file is already being written" }`: a Fix job for this report is running.
+          Use it instead of starting another: its ID is the last one in `fixJobIds` in that report job's info.
+        operationId: postFix
+        requestBody:
+          contentType: application/json
+          payload:
+            priorReport:
+              jobId: $steps.combine.outputs.jobId
+            notifyEmail: $inputs.notifyEmail
+        successCriteria:
+          - condition: $statusCode == 202
+        outputs:
+          jobId: $response.body#/jobId
+      - stepId: getFix
+        description: |
+          GET /jobs/{jobId}/fix with the Fix job's ID, once a minute while 409 `{ "error": "job is in progress" }`.
+          200: the fix file.
+          404 `{ "error": "this job failed, no fix file available" }`: get the job info, and do what
+          `failureDetails` says. When `failureCode` is `refused`, starting again won't help:
+          `failureDetails` says how to contact support.
+        operationId: getJobFix
+        parameters:
+          - name: jobId
+            in: path
+            value: $steps.startFix.outputs.jobId
+        successCriteria:
+          - condition: $statusCode == 200
+        onFailure:
+          - reference: $components.failureActions.waitWhileInProgress
+          - reference: $components.failureActions.endIfNoFile
+      - stepId: getFixStatus
+        description: |
+          GET /jobs/{jobId}/info with the Fix job's ID. `status` `Completed`: the fix file is whole.
+          `Partial`: the fix file stopped partway. Run `finish-partial-fix` with the Fix job's ID.
+        operationId: getJobInfo
+        parameters:
+          - name: jobId
+            in: path
+            value: $steps.startFix.outputs.jobId
+        successCriteria:
+          - condition: $statusCode == 200
+        outputs:
+          status: $response.body#/status
+
+  - workflowId: split-review-and-combine
+    summary: Two smaller Reviews from one Review's resources, combined into one report and one fix file.
+    description: |
+      For a Review that failed with `failureCode` `reply_limit`: its report was too long for one AI reply.
+      Also for a closer look at some use cases.
+      A failed Review has no report, so its use cases have no IDs: split them by title.
+      Starts two Reviews, each with the failed Review's ID (its resources are copied) and half of the use case titles,
+      combines both, then generates the fix file.
+      Costs 4 calls: two Reviews, the Combined job and the Fix job.
+      If the fix file stopped partway (`fixStatus` `Partial`), run `finish-partial-fix` with `fixJobId`.
+      Guide: When a report is cut off at the AI reply limit (`REPORT-TOO-LONG.md`).
+    inputs:
+      type: object
+      required: [reviewJobId, firstTitles, secondTitles, firstMax, secondMax]
+      properties:
+        reviewJobId:
+          type: string
+          format: uuid
+          description: The failed Review's ID.
+        firstTitles:
+          type: array
+          description: The use case titles for the first Review, for example ["Send a payment", "Refund a payment"].
+          items:
+            type: string
+        secondTitles:
+          type: array
+          description: The use case titles for the second Review, for example ["Create a customer", "Cancel a subscription"].
+          items:
+            type: string
+        firstMax:
+          type: integer
+          minimum: 1
+          maximum: 4
+          description: useCases.max for the first Review. Required. The number of titles in firstTitles. Without it, the server adds use cases up to 4.
+        secondMax:
+          type: integer
+          minimum: 1
+          maximum: 4
+          description: useCases.max for the second Review. Required. The number of titles in secondTitles. Without it, the server adds use cases up to 4.
+        title:
+          type: string
+          description: A name for the Combined job.
+        notifyEmail:
+          type: string
+          format: email
+          description: An email address to notify when each job ends.
+    outputs:
+      reviewAJobId: $steps.startReviewA.outputs.jobId
+      reviewBJobId: $steps.startReviewB.outputs.jobId
+      combinedJobId: $steps.combine.outputs.jobId
+      fixJobId: $steps.startFix.outputs.jobId
+      fixStatus: $steps.getFixStatus.outputs.status
+    steps:
+      - stepId: startReviewA
+        description: POST /review with the failed Review's ID and the first titles. Expected 202 `{ "jobId" }`.
+        operationId: postReview
+        requestBody:
+          contentType: application/json
+          payload:
+            priorReport:
+              jobId: $inputs.reviewJobId
+            notifyEmail: $inputs.notifyEmail
+            useCases:
+              max: $inputs.firstMax
+              specified: $inputs.firstTitles
+        successCriteria:
+          - condition: $statusCode == 202
+        outputs:
+          jobId: $response.body#/jobId
+      - stepId: startReviewB
+        description: POST /review with the failed Review's ID and the second titles. Expected 202 `{ "jobId" }`.
+        operationId: postReview
+        requestBody:
+          contentType: application/json
+          payload:
+            priorReport:
+              jobId: $inputs.reviewJobId
+            notifyEmail: $inputs.notifyEmail
+            useCases:
+              max: $inputs.secondMax
+              specified: $inputs.secondTitles
+        successCriteria:
+          - condition: $statusCode == 202
+        outputs:
+          jobId: $response.body#/jobId
+      - stepId: waitForReviewA
+        description: |
+          GET /jobs/{jobId}/info with the first Review's ID, once a minute while `status` is `In progress`.
+          `Completed`: go on. `Failed`: the workflow ends. Get the job info, and do what `failureDetails` says.
+        operationId: getJobInfo
+        parameters:
+          - name: jobId
+            in: path
+            value: $steps.startReviewA.outputs.jobId
+        successCriteria:
+          - condition: $statusCode == 200
+          - condition: $response.body#/status == 'Completed'
+        onFailure:
+          - reference: $components.failureActions.waitWhileStatusInProgress
+          - reference: $components.failureActions.endIfFailed
+      - stepId: waitForReviewB
+        description: |
+          GET /jobs/{jobId}/info with the second Review's ID, once a minute while `status` is `In progress`.
+          `Completed`: go on. `Failed`: the workflow ends. Get the job info, and do what `failureDetails` says.
+        operationId: getJobInfo
+        parameters:
+          - name: jobId
+            in: path
+            value: $steps.startReviewB.outputs.jobId
+        successCriteria:
+          - condition: $statusCode == 200
+          - condition: $response.body#/status == 'Completed'
+        onFailure:
+          - reference: $components.failureActions.waitWhileStatusInProgress
+          - reference: $components.failureActions.endIfFailed
+      - stepId: combine
+        description: POST /combine with both Reviews. Expected 202 `{ "jobId" }`.
+        operationId: postCombined
+        requestBody:
+          contentType: application/json
+          payload:
+            priorReport:
+              jobIds:
+                - $steps.startReviewA.outputs.jobId
+                - $steps.startReviewB.outputs.jobId
+            title: $inputs.title
+            notifyEmail: $inputs.notifyEmail
+        successCriteria:
+          - condition: $statusCode == 202
+        outputs:
+          jobId: $response.body#/jobId
+      - stepId: getCombinedReport
+        description: |
+          GET /jobs/{jobId}/report with the Combined job's ID, once a minute while 409 `{ "error": "job is in progress" }`.
+          200: the combined report.
+          404 `{ "error": "this job failed, no report available" }`: get the job info, and do what `failureDetails` says.
+          With `failureCode` `reply_limit`, generate a fix file from each Review's own report.
+        operationId: getJobReport
+        parameters:
+          - name: jobId
+            in: path
+            value: $steps.combine.outputs.jobId
+        successCriteria:
+          - condition: $statusCode == 200
+        onFailure:
+          - reference: $components.failureActions.waitWhileInProgress
+          - reference: $components.failureActions.endIfNoFile
+      - stepId: startFix
+        description: |
+          POST /fix with the Combined job's ID. Expected 202 `{ "jobId" }`, the new Fix job's ID.
+          409 `{ "error": "the fix file is already being written" }`: a Fix job for this report is running.
+          Use it instead of starting another: its ID is the last one in `fixJobIds` in that report job's info.
+        operationId: postFix
+        requestBody:
+          contentType: application/json
+          payload:
+            priorReport:
+              jobId: $steps.combine.outputs.jobId
+            notifyEmail: $inputs.notifyEmail
+        successCriteria:
+          - condition: $statusCode == 202
+        outputs:
+          jobId: $response.body#/jobId
+      - stepId: getFix
+        description: |
+          GET /jobs/{jobId}/fix with the Fix job's ID, once a minute while 409 `{ "error": "job is in progress" }`.
+          200: the fix file.
+          404 `{ "error": "this job failed, no fix file available" }`: get the job info, and do what
+          `failureDetails` says. When `failureCode` is `refused`, starting again won't help:
+          `failureDetails` says how to contact support.
+        operationId: getJobFix
+        parameters:
+          - name: jobId
+            in: path
+            value: $steps.startFix.outputs.jobId
+        successCriteria:
+          - condition: $statusCode == 200
+        onFailure:
+          - reference: $components.failureActions.waitWhileInProgress
+          - reference: $components.failureActions.endIfNoFile
+      - stepId: getFixStatus
+        description: |
+          GET /jobs/{jobId}/info with the Fix job's ID. `status` `Completed`: the fix file is whole.
+          `Partial`: the fix file stopped partway. Run `finish-partial-fix` with the Fix job's ID.
+        operationId: getJobInfo
+        parameters:
+          - name: jobId
+            in: path
+            value: $steps.startFix.outputs.jobId
+        successCriteria:
+          - condition: $statusCode == 200
+        outputs:
+          status: $response.body#/status
 
   - workflowId: review-then-validation-then-fix
     summary: Typical sequence. Review, then Validation, then Fix.
     description: |
       Handoff is `jobId` from each 202. Validation `priorReport` is the Review id, and its report is the combined report.
       Fix `priorReport` is the Validation id, so one fix file covers both.
+      If the Validation's job info has `mergeNote` instead of `includesReviewFindings`, its report has only its own findings.
+      Then the Review and the Validation are combined first (the first `/combine` after a `mergeNote` is free),
+      and the Fix job starts from the Combined job.
+      Outputs are the Review's and the Validation's job IDs, since only one of the two paths runs.
+      The Fix job's ID is the last one in `fixJobIds` in the job info of the job the fix file was made from:
+      the Validation, or, when it combined first, the Combined job (the newest in `GET /jobs?type=Combined&limit=1`).
+      If the fix file stopped partway (`Partial`), run `finish-partial-fix` with the Fix job's ID.
     inputs:
       type: object
       required: [resources]
@@ -455,34 +1067,248 @@ workflows:
           type: string
         specified:
           type: array
+          description: useCases.specified. Titles of use cases to check, up to 4.
           items:
             type: string
+        max:
+          type: integer
+          minimum: 1
+          maximum: 4
+          description: useCases.max. How many use cases to check in all. Default 4.
         guidelines:
           type: string
           description: Markdown of their API conventions, sent on the Review.
+        notifyEmail:
+          type: string
+          format: email
+          description: An email address to notify when each job ends.
     outputs:
-      reviewJobId: $steps.review.outputs.jobId
-      validationJobId: $steps.validation.outputs.jobId
-      fixJobId: $steps.fix.outputs.fixJobId
+      reviewJobId: $steps.startReview.outputs.jobId
+      validationJobId: $steps.startValidation.outputs.jobId
     steps:
-      - stepId: review
-        workflowId: review
-        parameters:
-          - name: resources
-            value: $inputs.resources
-          - name: title
-            value: $inputs.title
-          - name: specified
-            value: $inputs.specified
-          - name: guidelines
-            value: $inputs.guidelines
-      - stepId: validation
-        workflowId: validation
-        parameters:
-          - name: reviewJobId
-            value: $steps.review.outputs.jobId
-      - stepId: fix
-        workflowId: generate-fix
+      - stepId: startReview
+        description: POST /review. Expected 202 `{ "jobId" }`.
+        operationId: postReview
+        requestBody:
+          contentType: application/json
+          payload:
+            resources: $inputs.resources
+            title: $inputs.title
+            guidelines: $inputs.guidelines
+            notifyEmail: $inputs.notifyEmail
+            useCases:
+              specified: $inputs.specified
+              max: $inputs.max
+        successCriteria:
+          - condition: $statusCode == 202
+        outputs:
+          jobId: $response.body#/jobId
+      - stepId: getReviewReport
+        description: |
+          GET /jobs/{jobId}/report with the Review's ID, once a minute while 409 `{ "error": "job is in progress" }`.
+          200: the report. The Review is Completed.
+          404 `{ "error": "this job failed, no report available" }`: get the job info.
+          With `failureCode` `reply_limit`, run `split-review-and-combine` with the Review's ID.
+          Otherwise, do what `failureDetails` says.
+        operationId: getJobReport
         parameters:
           - name: jobId
-            value: $steps.validation.outputs.jobId
+            in: path
+            value: $steps.startReview.outputs.jobId
+        successCriteria:
+          - condition: $statusCode == 200
+        onFailure:
+          - reference: $components.failureActions.waitWhileInProgress
+          - reference: $components.failureActions.endIfNoFile
+      - stepId: startValidation
+        description: POST /validation with the Review's ID. Expected 202 `{ "jobId" }`.
+        operationId: postValidation
+        requestBody:
+          contentType: application/json
+          payload:
+            priorReport:
+              jobId: $steps.startReview.outputs.jobId
+            notifyEmail: $inputs.notifyEmail
+        successCriteria:
+          - condition: $statusCode == 202
+        outputs:
+          jobId: $response.body#/jobId
+      - stepId: getValidationReport
+        description: |
+          GET /jobs/{jobId}/report with the Validation's ID, once a minute while 409 `{ "error": "job is in progress" }`.
+          200: the report. The Validation is Completed.
+          404 `{ "error": "this job failed, no report available" }`: get the job info.
+          With `failureCode` `reply_limit`, run `split-validation-and-combine` with the Review's ID.
+          Otherwise, do what `failureDetails` says.
+        operationId: getJobReport
+        parameters:
+          - name: jobId
+            in: path
+            value: $steps.startValidation.outputs.jobId
+        successCriteria:
+          - condition: $statusCode == 200
+        onFailure:
+          - reference: $components.failureActions.waitWhileInProgress
+          - reference: $components.failureActions.endIfNoFile
+      - stepId: getPath
+        description: GET /jobs/{jobId}/path with the Validation's ID. 200 the path file.
+        operationId: getJobPath
+        parameters:
+          - name: jobId
+            in: path
+            value: $steps.startValidation.outputs.jobId
+        successCriteria:
+          - condition: $statusCode == 200
+        onFailure:
+          - reference: $components.failureActions.waitWhileInProgress
+      - stepId: checkValidation
+        description: |
+          GET /jobs/{jobId}/info with the Validation's ID.
+          `includesReviewFindings` `true`: the report includes the Review's findings. Go on to startFixFromValidation.
+          `mergeNote`: it doesn't. Go to startCombined.
+        operationId: getJobInfo
+        parameters:
+          - name: jobId
+            in: path
+            value: $steps.startValidation.outputs.jobId
+        successCriteria:
+          - condition: $statusCode == 200
+        onSuccess:
+          - name: reportLeavesOutReview
+            type: goto
+            stepId: startCombined
+            criteria:
+              - context: $response.body
+                condition: $[?(@.mergeNote)]
+                type: jsonpath
+      - stepId: startFixFromValidation
+        description: |
+          POST /fix with the Validation's ID. Expected 202 `{ "jobId" }`, the new Fix job's ID.
+          409 `{ "error": "the fix file is already being written" }`: a Fix job for this report is running.
+          Use it instead of starting another: its ID is the last one in `fixJobIds` in that report job's info.
+        operationId: postFix
+        requestBody:
+          contentType: application/json
+          payload:
+            priorReport:
+              jobId: $steps.startValidation.outputs.jobId
+            notifyEmail: $inputs.notifyEmail
+        successCriteria:
+          - condition: $statusCode == 202
+        outputs:
+          jobId: $response.body#/jobId
+      - stepId: getFixFromValidation
+        description: |
+          GET /jobs/{jobId}/fix with the Fix job's ID, once a minute while 409 `{ "error": "job is in progress" }`.
+          200: the fix file.
+          404 `{ "error": "this job failed, no fix file available" }`: get the job info, and do what
+          `failureDetails` says. When `failureCode` is `refused`, starting again won't help:
+          `failureDetails` says how to contact support.
+        operationId: getJobFix
+        parameters:
+          - name: jobId
+            in: path
+            value: $steps.startFixFromValidation.outputs.jobId
+        successCriteria:
+          - condition: $statusCode == 200
+        onFailure:
+          - reference: $components.failureActions.waitWhileInProgress
+          - reference: $components.failureActions.endIfNoFile
+      - stepId: getFixFromValidationStatus
+        description: |
+          GET /jobs/{jobId}/info with the Fix job's ID. `status` `Completed`: the fix file is whole.
+          `Partial`: the fix file stopped partway. Run `finish-partial-fix` with the Fix job's ID.
+        operationId: getJobInfo
+        parameters:
+          - name: jobId
+            in: path
+            value: $steps.startFixFromValidation.outputs.jobId
+        successCriteria:
+          - condition: $statusCode == 200
+        outputs:
+          status: $response.body#/status
+        onSuccess:
+          - name: done
+            type: end
+      - stepId: startCombined
+        description: |
+          The Validation's report has only its own findings. POST /combine with the Review and the Validation
+          (free after a `mergeNote`). Expected 202 `{ "jobId" }`.
+        operationId: postCombined
+        requestBody:
+          contentType: application/json
+          payload:
+            priorReport:
+              jobIds:
+                - $steps.startReview.outputs.jobId
+                - $steps.startValidation.outputs.jobId
+            title: $inputs.title
+            notifyEmail: $inputs.notifyEmail
+        successCriteria:
+          - condition: $statusCode == 202
+        outputs:
+          jobId: $response.body#/jobId
+      - stepId: getCombinedReport
+        description: |
+          GET /jobs/{jobId}/report with the Combined job's ID, once a minute while 409 `{ "error": "job is in progress" }`.
+          200: the combined report.
+          404 `{ "error": "this job failed, no report available" }`: get the job info, and do what `failureDetails` says.
+        operationId: getJobReport
+        parameters:
+          - name: jobId
+            in: path
+            value: $steps.startCombined.outputs.jobId
+        successCriteria:
+          - condition: $statusCode == 200
+        onFailure:
+          - reference: $components.failureActions.waitWhileInProgress
+          - reference: $components.failureActions.endIfNoFile
+      - stepId: startFixFromCombined
+        description: |
+          POST /fix with the Combined job's ID. Expected 202 `{ "jobId" }`, the new Fix job's ID.
+          409 `{ "error": "the fix file is already being written" }`: a Fix job for this report is running.
+          Use it instead of starting another: its ID is the last one in `fixJobIds` in that report job's info.
+        operationId: postFix
+        requestBody:
+          contentType: application/json
+          payload:
+            priorReport:
+              jobId: $steps.startCombined.outputs.jobId
+            notifyEmail: $inputs.notifyEmail
+        successCriteria:
+          - condition: $statusCode == 202
+        outputs:
+          jobId: $response.body#/jobId
+      - stepId: getFixFromCombined
+        description: |
+          GET /jobs/{jobId}/fix with the Fix job's ID, once a minute while 409 `{ "error": "job is in progress" }`.
+          200: the fix file.
+          404 `{ "error": "this job failed, no fix file available" }`: get the job info, and do what
+          `failureDetails` says. When `failureCode` is `refused`, starting again won't help:
+          `failureDetails` says how to contact support.
+        operationId: getJobFix
+        parameters:
+          - name: jobId
+            in: path
+            value: $steps.startFixFromCombined.outputs.jobId
+        successCriteria:
+          - condition: $statusCode == 200
+        onFailure:
+          - reference: $components.failureActions.waitWhileInProgress
+          - reference: $components.failureActions.endIfNoFile
+      - stepId: getFixFromCombinedStatus
+        description: |
+          GET /jobs/{jobId}/info with the Fix job's ID. `status` `Completed`: the fix file is whole.
+          `Partial`: the fix file stopped partway. Run `finish-partial-fix` with the Fix job's ID.
+        operationId: getJobInfo
+        parameters:
+          - name: jobId
+            in: path
+            value: $steps.startFixFromCombined.outputs.jobId
+        successCriteria:
+          - condition: $statusCode == 200
+        outputs:
+          status: $response.body#/status
+        onSuccess:
+          - name: done
+            type: end
