@@ -50,7 +50,9 @@ export REVIEW_JOB_ID="<the Review's ID from priorReportJobIds>"
 
 Divide the use cases between two new jobs of the same kind as the one that failed. Each one costs one call.
 
-**To split a Validation:** send two `POST` requests to `/validation`, each with the Review's ID from Step 1 in `priorReport.jobId`, `2` in `useCases.max`, and half of the Review's use case IDs in `useCases.ids`. Each report includes all of the Review's findings, with the use cases it didn't check listed as not run.
+### To split a Validation
+
+Send two `POST` requests to `/validation`, each with the Review's ID from Step 1 in `priorReport.jobId`, half of the Review's use case IDs in `useCases.ids`, and the number of IDs in that half in `useCases.max`. Each report includes all of the Review's findings, with the use cases it didn't check listed as not run.
 
 ```bash
 export VALIDATION_A_JOB_ID=$(curl -s -X POST "https://agent-server-production-a722.up.railway.app/validation" \
@@ -64,9 +66,17 @@ export VALIDATION_A_JOB_ID=$(curl -s -X POST "https://agent-server-production-a7
   }' | jq -r '.jobId // .error')
 ```
 
-Send the second the same way, with `["uc-3", "uc-4"]`, and save its ID as `VALIDATION_B_JOB_ID`.
+Send the second the same way, with `["uc-3", "uc-4"]`, and save its ID as `VALIDATION_B_JOB_ID`. If the Review has 3 use cases, send `["uc-3"]` and `1` in `useCases.max`.
 
-**To split a Review:** a failed Review has no report, so its use cases have no IDs. Split them by title instead. Send two `POST` requests to `/review`, each with the failed Review's `jobId` in `priorReport.jobId`, `2` in `useCases.max`, and different titles in `useCases.specified`, for example `["Send a payment", "Refund a payment"]` and `["Create a customer", "Cancel a subscription"]`. Each one copies the failed Review's resources.
+### To split a Review
+
+**If you specified use cases:**
+
+Run 2 smaller reviews each with half the use cases. Send two `POST` requests to `/review`, each with the failed Review's `jobId` in `priorReport.jobId`, `2` in `useCases.max`, and different titles in `useCases.specified`. A use case's title is the text you sent in `useCases.specified` (for example: `["Create a customer", "Cancel a subscription"]`).
+
+**If you didn't specify use cases:**
+
+Run a new smaller review. Send one `POST` request to `/review`, with the failed Review's `jobId` in `priorReport.jobId`, `2` in `useCases.max`, and no titles. The Review chooses 2 use cases on its own, and copies the failed Review's resources. That Review is the whole flow: wait for it as described in [Get started with TrailCheck: Wait for the job](./TUTORIAL.md#step-3-wait-for-the-job), then generate its fix file as described in [Get started with TrailCheck: Generate the fix file](./TUTORIAL.md#step-5-generate-the-fix-file). You don't need the rest of this guide.
 
 ## Step 3: Wait for both
 
@@ -74,9 +84,13 @@ Send a `GET` request to `/jobs/<jobId>/info` once a minute, with each `jobId` fr
 
 ## Step 4: Start a Combined job
 
-Send a `POST` request to `/combine`, with the IDs of the jobs to join in `priorReport.jobIds`. It costs one call.
+Send a `POST` request to `/combine`, with the IDs of the jobs to join in `priorReport.jobIds`:
 
-**To combine Validations:** send the Review's ID from `priorReportJobIds` in Step 1, and the IDs of the two smaller Validations from Step 2.
+- **To combine Validations:** the Review's ID from `priorReportJobIds` in Step 1, and the IDs of the two smaller Validations from Step 2.
+- **To combine Reviews:** the `jobId`s of both smaller Reviews from Step 2.
+- **To combine a Validation that has `mergeNote`:** the Validation's ID, and the Review's ID from the Validation's `priorReportJobIds`.
+
+The first `/combine` after a `mergeNote` is at no cost to your plan.
 
 | Field | Required | What to send |
 | --- | --- | --- |
@@ -88,6 +102,8 @@ Send a `POST` request to `/combine`, with the IDs of the jobs to join in `priorR
 | `aiModel.company` | No - but recommended | The AI model company, for example `anthropic`. Default: worked out from the key. |
 | `aiModel.key` | Yes - unless sent as a header | Your AI model key, if you don't send it in the `x-model-key` header. If you send both and they differ, the server returns `400`. |
 
+This example combines Validations:
+
 ```bash
 export COMBINED_JOB_ID=$(curl -s -X POST "https://agent-server-production-a722.up.railway.app/combine" \
   -H "Authorization: Bearer $TRAILCHECK_API_KEY" \
@@ -98,8 +114,6 @@ export COMBINED_JOB_ID=$(curl -s -X POST "https://agent-server-production-a722.u
     "aiModel": { "primaryName": "claude-sonnet-5-5" }
   }' | jq -r '.jobId // .error')
 ```
-
-**To combine Reviews:** send only the `jobId`s of both smaller Reviews from Step 2.
 
 ## Step 5: Get the combined report
 
@@ -121,7 +135,7 @@ Hand `fix.md` to your coding agent, and choose a run mode, as described in [Get 
 
 ### Splitting and combining a failed Validation
 
-Save this as `combine.sh` and run it with the Review's ID from Step 1: `bash combine.sh <id>`. It runs Steps 2 to 6: two Validations with `uc-1` to `uc-4` split between them, the Combined job, and the Fix job. It saves `combined-report.md` and `fix.md`, ready for Step 7. If the Review's use case IDs differ, change them in Step 2 of the script. If a job fails, it prints `failureDetails` and stops.
+Save this as `combine.sh` and run it with the Review's ID from Step 1: `bash combine.sh <id>`. It runs Steps 2 to 6: it reads the Review's use case IDs, splits them between two Validations, then starts the Combined job and the Fix job. It saves `combined-report.md` and `fix.md`, ready for Step 7. If a job doesn't start, it prints the server's message and stops. If a job fails, it prints `failureDetails` and stops.
 
 ```bash
 #!/usr/bin/env bash
@@ -142,6 +156,16 @@ wait_for() {
   [ "$job_status" = "Completed" ] || [ "$job_status" = "Partial" ]
 }
 
+# Prints the job ID from a start's reply, or the server's message and stops.
+job_id() {
+  id=$(echo "$1" | jq -r '.jobId // empty')
+  if [ -z "$id" ]; then
+    echo "$2 didn't start: $(echo "$1" | jq -r '.error // .')" >&2
+    exit 1
+  fi
+  echo "$id"
+}
+
 start_validation() {
   curl -s -X POST "$HOST/validation" \
     -H "Authorization: Bearer $TRAILCHECK_API_KEY" \
@@ -149,14 +173,21 @@ start_validation() {
     -H "Content-Type: application/json" \
     -d '{
       "priorReport": { "jobId": "'"$REVIEW_JOB_ID"'" },
-      "useCases": { "max": 2, "ids": '"$1"' },
+      "useCases": { "max": '"$(echo "$1" | jq length)"', "ids": '"$1"' },
       "aiModel": { "primaryName": "claude-sonnet-5-5" }
-    }' | jq -r '.jobId // .error'
+    }'
 }
 
-# Step 2: start two smaller Validations, each with half of the Review's use cases
-VALIDATION_A_JOB_ID=$(start_validation '["uc-1", "uc-2"]')
-VALIDATION_B_JOB_ID=$(start_validation '["uc-3", "uc-4"]')
+# Step 2: read the Review's use case IDs, and start two smaller Validations, each with half of them
+USE_CASE_IDS=$(curl -s "$HOST/jobs/$REVIEW_JOB_ID/info" -H "Authorization: Bearer $TRAILCHECK_API_KEY" | jq -c '[.useCaseRecords[]?.id]')
+if [ "$(echo "$USE_CASE_IDS" | jq length)" -lt 2 ]; then
+  echo "Job $REVIEW_JOB_ID has fewer than 2 use cases with IDs, so there's nothing to split. Check that it's the Review's ID from Step 1."
+  exit 1
+fi
+FIRST_HALF=$(echo "$USE_CASE_IDS" | jq -c '.[:(length / 2 | ceil)]')
+SECOND_HALF=$(echo "$USE_CASE_IDS" | jq -c '.[(length / 2 | ceil):]')
+VALIDATION_A_JOB_ID=$(job_id "$(start_validation "$FIRST_HALF")" "The Validation for $FIRST_HALF")
+VALIDATION_B_JOB_ID=$(job_id "$(start_validation "$SECOND_HALF")" "The Validation for $SECOND_HALF")
 echo "Validation jobs: $VALIDATION_A_JOB_ID $VALIDATION_B_JOB_ID"
 
 # Step 3: wait for both
@@ -164,14 +195,14 @@ wait_for "$VALIDATION_A_JOB_ID"
 wait_for "$VALIDATION_B_JOB_ID"
 
 # Step 4: combine the Review and both Validations
-COMBINED_JOB_ID=$(curl -s -X POST "$HOST/combine" \
+COMBINED_JOB_ID=$(job_id "$(curl -s -X POST "$HOST/combine" \
   -H "Authorization: Bearer $TRAILCHECK_API_KEY" \
   -H "x-model-key: $MODEL_KEY" \
   -H "Content-Type: application/json" \
   -d '{
     "priorReport": { "jobIds": ["'"$REVIEW_JOB_ID"'", "'"$VALIDATION_A_JOB_ID"'", "'"$VALIDATION_B_JOB_ID"'"] },
     "aiModel": { "primaryName": "claude-sonnet-5-5" }
-  }' | jq -r '.jobId // .error')
+  }')" "The Combined job")
 echo "Combined job: $COMBINED_JOB_ID"
 
 # Step 5: wait, then get the combined report
@@ -180,14 +211,14 @@ curl -sf "$HOST/jobs/$COMBINED_JOB_ID/report" -H "Authorization: Bearer $TRAILCH
 echo "Combined report saved to combined-report.md"
 
 # Step 6: generate the fix file from the combined report
-FIX_JOB_ID=$(curl -s -X POST "$HOST/fix" \
+FIX_JOB_ID=$(job_id "$(curl -s -X POST "$HOST/fix" \
   -H "Authorization: Bearer $TRAILCHECK_API_KEY" \
   -H "x-model-key: $MODEL_KEY" \
   -H "Content-Type: application/json" \
   -d '{
     "priorReport": { "jobId": "'"$COMBINED_JOB_ID"'" },
     "aiModel": { "primaryName": "claude-sonnet-5-5" }
-  }' | jq -r '.jobId // .error')
+  }')" "The Fix job")
 echo "Fix job: $FIX_JOB_ID"
 wait_for "$FIX_JOB_ID"
 curl -sf "$HOST/jobs/$FIX_JOB_ID/fix" -H "Authorization: Bearer $TRAILCHECK_API_KEY" -o fix.md

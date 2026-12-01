@@ -289,7 +289,7 @@ workflows:
       One round per run. When it ends:
       - `Completed`: the fix file has every task, and replaces the partial one.
       - `Partial`: it stopped partway again, a few tasks further on. Run this workflow again with `fixJobId` from its outputs.
-      - `Failed`: get the job info, and do what `failureDetails` says. When it says to call Generate Fix File again,
+      - `Failed`: get the job info, and do what `failureDetails` says. When it says to send the same `POST /fix` request again,
         run this workflow again with the same `partialFixJobId`. When `failureCode` is `refused`, starting again won't help:
         `failureDetails` says how to contact support. Starting a Fix job from the failed one, instead of from the partial one,
         writes a new fix file from task #1 and costs a call.
@@ -479,7 +479,7 @@ workflows:
           description: useCases.max. How many use cases to check in all. Default 4. The ones named in ids and specified are checked first.
         ids:
           type: array
-          description: useCases.ids. Use case IDs from the prior job's useCaseRecords, for example uc-1. With no max, only those are checked.
+          description: useCases.ids. Use case IDs from the useCaseRecords of the job in reviewJobId, for example uc-1. With ids and no max, only these are checked.
           items:
             type: string
         notifyEmail:

@@ -70,7 +70,7 @@ Send a `GET` request to `/jobs/<jobId>/info` once a minute, with the `jobId` fro
 | --- | --- |
 | `Completed` | The rest of the fix file is written. Go to Step 5. |
 | `Partial` | The fix file stopped partway again, a few tasks further on. Go back to Step 1, with the `jobId` from the `202` in Step 3. Each Fix job started from a partial one is at no cost to your plan. |
-| `Failed` | `failureDetails` in the job info says why, and what to do. When it says to call Generate Fix File again, start another Fix job from the same partial one, as described in Step 3, with the `id` from Step 1. That one is at no cost to your plan too. When `failureCode` is `refused`, the fix file check refused a line: starting again won't help, TrailCheck staff are notified, and `failureDetails` says how to contact support. Starting a Fix job from the failed one, instead of from the partial one, writes a new fix file from the report, from task #1, and costs a call. |
+| `Failed` | `failureDetails` in the job info says why, and what to do. When it says to send the same `POST /fix` request again, start another Fix job from the same partial one, as described in Step 3, with the `id` from Step 1. That one is at no cost to your plan too. When `failureCode` is `refused`, the fix file check refused a line: starting again won't help, TrailCheck staff are notified, and `failureDetails` says how to contact support. Starting a Fix job from the failed one, instead of from the partial one, writes a new fix file from the report, from task #1, and costs a call. |
 
 ```bash
 while [ "$(curl -s "https://agent-server-production-a722.up.railway.app/jobs/$NEXT_FIX_JOB_ID/info" -H "Authorization: Bearer $TRAILCHECK_API_KEY" | jq -r .status)" = "In progress" ]; do sleep 60; done
@@ -143,7 +143,7 @@ while true; do
     *)
       echo "Fix job $NEXT_FIX_JOB_ID failed:"
       curl -s "$HOST/jobs/$NEXT_FIX_JOB_ID/info" -H "Authorization: Bearer $TRAILCHECK_API_KEY" | jq -r .failureDetails
-      echo "If it says to call Generate Fix File again, run this script again with $FIX_JOB_ID."
+      echo "If it says to send the same POST /fix request again, run this script again with $FIX_JOB_ID."
       exit 1
       ;;
   esac

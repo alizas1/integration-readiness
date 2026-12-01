@@ -1,6 +1,6 @@
 # TrailCheck
 
-Last updated **2026-11-29**.
+Last updated **2026-12-01**.
 
 Public contract for the TrailCheck API. Purchase a plan at https://trailcheck.dev/ and get an API key, then call this API with that API key and your AI model key. A full review includes 3 calls: Review, Validation, and Fix jobs. A Review takes about 3–10 minutes, and so does a Validation. Big docs can take longer.
 
