@@ -80,8 +80,9 @@ This applies to Claude keys. With other AI companies' keys, a job that reads too
    | `resources` | Required for first time review | The URLs of your docs and spec, or their text as markdown strings. |
    | `aiModel.primaryName` | Yes | The name of any model your AI model key can call. |
    | `title` | No | A name for the job. It appears in the job info. |
-   | `useCases.specified` | No | Specific tasks an integrator should be able to finish, as a list of titles. Up to 4. If you send more than 4, only the first 4 are used; more than `max` is refused. Provide fewer use cases than specified in `max` and the job adds use cases on its own. |
+   | `useCases.specified` | No | Specific tasks an integrator should be able to finish, as a list of titles. Up to 4. If you send more than 4 and no `useCases.max`, only the first 4 are used. If you send `useCases.max` and more titles than it, the server returns `400`. Provide fewer use cases than specified in `max` and the job adds use cases on its own. |
    | `useCases.max` | No | How many use cases to check in all, 1 to 4. Default: 4. |
+   | `useCases.ids` | No | Use case IDs from the `useCaseRecords` of the job in `priorReport.jobId`, for example `["uc-1", "uc-2"]`, to check those use cases again. Only these use cases are checked, unless you also send a higher `useCases.max`: then more are added, up to that number. |
    | `guidelines` | No | Your API style guide, as one Markdown string. The Review checks your API against it. |
    | `notifyEmail` | No | An email address to notify when the job is complete. |
    | `priorReport.jobId` | No | The job ID of an earlier Review, to run that same check again, or of a failed Review, to start it again with the same resources and use cases. |
@@ -250,7 +251,7 @@ In this step, you'll start a Validation. A Validation runs a cold build: an agen
    | `resources` | If no `priorReport` | The URLs of your docs and spec, or their text as Markdown strings. When sent along with `priorReport.jobId`, they're added to the prior job's resources. |
    | `useCases.specified` | No | More use cases, as a list of titles. They're added to the prior job's use cases. |
    | `useCases.max` | No | How many use cases to check in all, 1 to 4. Default: 4. The ones named in `useCases.ids` and `useCases.specified` are checked first. A Validation from a Review that checks only some use cases still includes all the Review's findings, and lists the use cases it didn't check as not run. |
-   | `useCases.ids` | No | Use case IDs from the prior job's `useCaseRecords`, for example `["uc-1", "uc-2"]`. With no `useCases.max`, only those are checked. |
+   | `useCases.ids` | No | Use case IDs from the prior job's `useCaseRecords`, for example `["uc-1", "uc-2"]`. Only these use cases are checked, unless you also send a higher `useCases.max`: then more are added, up to that number. |
    | `notifyEmail` | No | An email address to notify when the job is complete. |
    | `aiModel.cheapName` | No | A cheaper model for the lighter passes. Default: `primaryName`, for every pass. |
    | `aiModel.company` | No - but recommended| The AI model company, for example `anthropic`. Default: worked out from the key. |
@@ -380,6 +381,7 @@ Save this as `trailcheck.sh` and run it with `bash trailcheck.sh`.
 set -euo pipefail
 
 curl -s "https://agent-server-production-a722.up.railway.app/health"
+echo
 
 wait_for() {
   while true; do

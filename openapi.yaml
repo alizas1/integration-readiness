@@ -349,7 +349,7 @@ paths:
                     title: example API
                     startedAt: "2026-09-15T12:00:00.000Z"
                     finishedAt: "2026-09-15T12:05:00.000Z"
-                    failureDetails: "The report was cut off at the 128,000-token reply limit for claude-sonnet-5-5 before it was handed in. You weren't charged a call for this run. To get a report, start 2 smaller reviews, each with this job ID as priorReport and 2 use cases in useCases.max. You can specify the specific use cases in useCases.specified to prevent overlap and make sure all are tested. Then call Combine with both reviews. Or try again with fewer resources. The largest pages this job read: https://example.com/openapi.json (1,124 KB, sent); https://example.com/docs/auth (360 KB, sent); https://example.com/docs/guide (99 KB, opened by following a link)."
+                    failureDetails: "The report was cut off at the 128,000-token reply limit for claude-sonnet-5-5 before it was handed in. You weren't charged a call for this run. To get a report: if you specified use cases, start 2 smaller reviews, each with this job ID as priorReport, 2 in useCases.max, and half of your use cases in useCases.specified, then send `POST /combine` with both reviews. If you didn't specify use cases, start one smaller review with this job ID as priorReport and 2 in useCases.max. Or try again with fewer resources. The largest pages this job read: https://example.com/openapi.json (1,124 KB, sent); https://example.com/docs/auth (360 KB, sent); https://example.com/docs/guide (99 KB, opened by following a link)."
                     failureCode: reply_limit
                 mergedValidation:
                   summary: Validation that includes the Review's findings
@@ -433,7 +433,7 @@ paths:
         "401":
           $ref: "#/components/responses/ErrorJson"
         "404":
-          description: "`not found` if the ID is unknown; `this job failed, no fix file available`; on a Review, Validation or Combined job: `Review job ID passed for a fix file. The fix file is on Fix job <Job ID>.`, naming the latest Fix job made from it; `Review job ID passed for a fix file. No fix file was made from this job yet: call POST /fix.` when none was made; `Review job ID passed for a fix file. This job failed, so no fix file can be made from it.` when that job failed."
+          description: "`not found` if the ID is unknown; `this job failed, no fix file available`; on a Review, Validation or Combined job: `Review job ID passed for a fix file. The fix file is on Fix job <Job ID>.`, naming the latest Fix job made from it; `` Review job ID passed for a fix file. No fix file was made from this job yet: send `POST /fix`. `` when none was made; `Review job ID passed for a fix file. This job failed, so no fix file can be made from it.` when that job failed."
           content:
             application/json:
               schema:
@@ -600,7 +600,7 @@ components:
         - error: could not tell which company this key is for
         - error: two different ai models were sent - resend with one model.
         - error: send priorReport.jobIds with one or more Review jobs, plus any Validation jobs
-        - error: "Review job 00000000-0000-0000-0000-000000000000 failed, so it has no report to build on. To start it again, send POST /review with this job ID as priorReport, then start the validation from the new review."
+        - error: "Review job 00000000-0000-0000-0000-000000000000 failed, so it has no report to build on. To start it again, send `POST /review` with this job ID as priorReport, then start the validation from the new review."
         - error: "Anthropic doesn't have the model claude-sonet-5-5. It may be retired or misspelled. Send a current model name in aiModel.primaryName (and cheapName)."
         - error: not found
         - error: "unknown field: usecases"
@@ -614,7 +614,7 @@ components:
         - error: Fix job ID passed for a report. The report is on job 00000000-0000-0000-0000-000000000000.
         - error: this job failed, no fix file available
         - error: Review job ID passed for a fix file. The fix file is on Fix job 00000000-0000-0000-0000-000000000000.
-        - error: "Review job ID passed for a fix file. No fix file was made from this job yet: call POST /fix."
+        - error: "Review job ID passed for a fix file. No fix file was made from this job yet: send `POST /fix`."
         - error: Review job ID passed for a fix file. This job failed, so no fix file can be made from it.
         - error: only Validation jobs have a path file
         - error: jobId missing - send priorReport.jobId of the report the fix file will be based on
@@ -670,7 +670,7 @@ components:
               minimum: 1
               maximum: 4
               default: 4
-              description: How many use cases to check in all, 1 to 4. With less than 4 `ids` and no `max`, only the specified IDs are checked.
+              description: How many use cases to check in all, 1 to 4. With `ids` and no `max`, only those are checked.
             ids:
               type: array
               items:
@@ -935,7 +935,7 @@ components:
           description: true when a Validation's report already includes the Review's findings. You don't need to call /combine. Present only when true.
         mergeNote:
           type: string
-          description: "Returned when the Validation's report doesn't include the Review's findings. To get them in one report, call /combine with the Validation and the Review. The first /combine after this is free. Always `Review and Validation steps both completed successfully, but the reports didn't merge as expected. To get the combined report, call POST /combine with both job IDs. It's free this time.`"
+          description: "Returned when the Validation's report doesn't include the Review's findings. To get them in one report, call /combine with the Validation and the Review. The first /combine after this is free. Always `` Review and Validation steps both completed successfully, but the reports didn't merge as expected. To get the combined report, send `POST /combine` with both job IDs. It's free this time. ``"
         fixJobIds:
           type: array
           items:
