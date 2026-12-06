@@ -903,8 +903,8 @@ components:
                 type: number
               completionStatus:
                 type: string
-                enum: [Completed, Partial, Not completed]
-                description: Present when the report gives one.
+                enum: [Completed, Partially completed, Failed]
+                description: Present when the report gives one. `Failed` means the use case couldn't be finished from the docs. It's not the job's `status`.
               outcome:
                 type: string
                 description: Present when the report gives one.
