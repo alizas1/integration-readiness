@@ -1,0 +1,28 @@
+{
+  "telemetry": {
+    "send": true
+  },
+  "outputDir": ".tmp/doc-detective",
+  "fileTypes": [
+    {
+      "name": "markdown",
+      "extensions": [
+        "md",
+        "markdown",
+        "mdx"
+      ],
+      "markup": [
+        {
+          "name": "checkHyperlink",
+          "regex": [
+            "(?<!!)\\[[^\\]]+\\]\\((https?:\\/\\/[^)\\s]+)\\)",
+            "href=[\"'](https?:\\/\\/[^\"']+)[\"']"
+          ],
+          "actions": [
+            "checkLink"
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,33 @@
+# Docs Assistant settings. The guided setup fills these in; you can also edit them by hand.
+
+docs_folder: .                # where the docs live
+exclude_folders: [templates, skills, workflows, tools]   # folders inside docs_folder that aren't docs, such as templates; folders starting with a dot are always left out
+docs_url_prefix: /integration-readiness/   # the start of the docs' web addresses, e.g. /integration-readiness/TUTORIAL.md
+published_site_url: https://alizas1.github.io   # links to other parts of this site are checked here; leave empty to skip them
+templates_folder: templates   # templates for new pages
+style_guide: https://developers.google.com/style   # Google's developer documentation style guide
+redirects_file: redirects.yml   # old addresses of removed or moved pages, and where they point now
+
+only_run_for_owner: true      # a GitHub issue from anyone else gets a reply pointing to the setup guide, and nothing runs
+close_issues_automatically: true   # close the issue when its pull request is merged, or right after the reply if there's no pull request
+noticed_problems: open_issues      # problems noticed outside the request: open_issues, mention, fix or ignore
+
+checks:
+  style:
+    run: true
+    command: vale --output=line {files}   # needs Vale installed
+  links:
+    run: true
+    command: .venv/bin/python tools/check_links.py {files} {removed_files}
+  doc_tests:
+    run: true
+    command: doc-detective --no-auto-update --config .doc-detective.json --input {files_with_commas}   # needs Doc Detective installed
+  reader_walkthrough:
+    run: true
+    skill: skills/docs-reader-walkthrough/SKILL.md
+  quality_review:
+    run: true
+    points: [accuracy, completeness, reader guidance, placement, following the repo's conventions]
+  api_descriptions:
+    run: true
+    command: .venv/bin/python tools/check_specs.py {files}   # needs Redocly CLI installed; checks openapi.yaml and arazzo.yaml
