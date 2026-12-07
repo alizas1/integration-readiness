@@ -1,0 +1,5 @@
+# Settings for Redocly CLI, which the api_descriptions check in docs_assistant.yml runs.
+extends:
+  - recommended
+# Redocly sends usage data to Redocly on each run unless this is off.
+telemetry: off
