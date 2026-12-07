@@ -34,8 +34,11 @@ servers:
     description: Live host
 tags:
   - name: Health
+    description: Check that the server is up. This call doesn't need a key.
   - name: Starts
+    description: Start a Review, Validation, Combined or Fix job. Each accepted start returns a `jobId` to use with the Jobs calls.
   - name: Jobs
+    description: Find your jobs, check a job's status, and get its report, fix file, path file and call list. Also shows how many calls your plan has left.
 security:
   - AccessApiKey: []
 paths:
