@@ -971,6 +971,31 @@ components:
         mergeNote:
           type: string
           description: "Returned when the Validation's report doesn't include the Review's findings. To get them in one report, call /combine with the Validation and the Review. The first /combine after this is free. Always `` Review and Validation steps both completed successfully, but the reports didn't merge as expected. To get the combined report, send `POST /combine` with both job IDs. It's free this time. ``"
+        skippedUrls:
+          type: array
+          description: >-
+            Every page or link the job didn't read, with why. Present only when there's at least one.
+            A Combined job, and a Validation that includes the Review's findings, also list the pages those jobs didn't read.
+            The report lists the same pages under What We Didn't Review.
+          items:
+            type: object
+            required: [url, reason]
+            properties:
+              url:
+                type: string
+              reason:
+                type: string
+                enum: [not_in_resources, ai_reading_limit, browser_unavailable]
+                description: >-
+                  `not_in_resources`: the link's site wasn't in `resources`, so it was skipped. To include it, send a link on that site next time.
+                  `ai_reading_limit`: the job reached its reading limit before reading the page.
+                  `browser_unavailable`: the page needed a browser, and the browser couldn't be reached.
+                  For the last two, to include the pages, start a separate Review for them, then call /combine with this job and the new Review, plus any Validations.
+          example:
+            - url: https://github.com/acme/sample
+              reason: not_in_resources
+            - url: https://docs.example.com/guides/auth
+              reason: browser_unavailable
         fixJobIds:
           type: array
           items:
