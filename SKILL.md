@@ -8,7 +8,7 @@ description: >
 
 # TrailCheck API
 
-Written **2026-09-16**. Updated **2026-12-01**.
+Written **2026-09-16**. Updated **2026-12-08**.
 
 How an API key customer’s agent calls the host. Contract: [`openapi.yaml`](./openapi.yaml). Sequences and handoffs: [`arazzo.yaml`](./arazzo.yaml).
 
@@ -45,9 +45,9 @@ If you can't open the customer's project or send requests yourself (for example 
 
 Unknown or missing API key → `{ "error": "unauthorized" }` (401). Missing AI model key → `{ "error": "an ai model key is required" }` (400). Missing `primaryName` → `{ "error": "primaryName is required" }` (400).
 
-Only jobs started with that API key can be read. Purchase an API key at https://trailcheck.dev/.
+Only jobs started with that API key can be read. Purchase an API key at https://trailcheck.dev/. If the key leaks, `POST /api-keys/revoke` with that key stops it immediately. The customer gets a new key with Replace key on their Account page.
 
-Don't ask for either key in the chat. Ask the customer to set both as environment variables in their own terminal (`TRAILCHECK_API_KEY` and `MODEL_KEY`), and read them from there. If a key is pasted into the chat anyway, warn the customer about the security issues, but allow them to use it if they choose to. Only in that case, when the run is done, tell the customer to replace the pasted key: a new TrailCheck key from the app, or a new AI model key from their AI company.
+Don't ask for either key in the chat. Ask the customer to set both as environment variables in their own terminal (`TRAILCHECK_API_KEY` and `MODEL_KEY`), and read them from there. If a key is pasted into the chat anyway, warn the customer about the security issues, but allow them to use it if they choose to. Only in that case, when the run is done, offer to revoke the pasted TrailCheck key with `POST /api-keys/revoke`, and revoke it only if the customer agrees. Either way, tell them to get a new TrailCheck key with Replace key on their Account page, and a new AI model key from their AI company.
 
 ## What counts
 
