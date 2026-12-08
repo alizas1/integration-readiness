@@ -36,6 +36,14 @@ TrailCheck needs two keys on every start: a TrailCheck API key, and a key for th
 
 1. Purchase a plan at [trailcheck.dev](https://trailcheck.dev/) and get your TrailCheck API key. Save it in a secure location.
 
+   **Note:** If your TrailCheck API key leaks, send a `POST` request to `/api-keys/revoke` with that key in the `Authorization` header. It stops working right away. To get a new key, replace your key on your Account page at [trailcheck.dev](https://trailcheck.dev/).
+
+   ```bash
+   curl -s -X POST "https://agent-server-production-a722.up.railway.app/api-keys/revoke" \
+     -H "Authorization: Bearer $TRAILCHECK_API_KEY"
+   # {"revoked":true}
+   ```
+
 2. Get an API key from your AI model company. Anthropic, OpenAI, DeepSeek, xAI, Mistral, Groq, and Google keys work.
 
    **Note:** A ChatGPT login is not a key, and a Cursor key can't run a check.
@@ -67,7 +75,7 @@ In this step, you'll start a Review and get back a job ID. A Review reads your d
 
 A link to your docs home lets the Review look through the rest of that site for guides.
 
-**How much to send.** A job can read up to 85% of what the AI model can hold: 850,000 tokens on current Claude models. The largest job in our testing used 58%. If a job reaches the limit, it stops reading and writes the report with what it has, and the pages it didn't read are listed under What We Didn't Review.
+**How much to send.** A job can read up to 85% of what the AI model can hold: 850,000 tokens on current Claude models. The largest job in our testing used 58%. If a job reaches the limit, it stops reading and writes the report with what it has. The report lists the pages it didn't read under What We Didn't Review, and the job info lists them in `skippedUrls`.
 
 A job works in steps: the AI reads a page, then decides what to read next. At every step, everything read so far is sent to the AI again, and your AI model key is billed for it each time. The more a job reads, the more each step costs.
 
@@ -137,7 +145,7 @@ This applies to Claude keys. With other AI companies' keys, a job that reads too
 
 **Important:** Keep the job ID. If you lose it, send a `GET` request to `/jobs` with your `Authorization` header. It lists every job your API key started, newest first. To narrow the list, add `type`, `status` or `limit`, for example `/jobs?type=Review&limit=5`. Each entry has the job's ID, type, title, status, start and finish times, and score. The rest of a job's details are at `/jobs/<jobId>/info`. The report file is at `/jobs/<jobId>/report`, the fix file is at `/jobs/<jobId>/fix`, and the path file is at `/jobs/<jobId>/path`.
 
-**Note:** TrailCheck reads HTML, JSON, YAML, Markdown, and plain text. It doesn't read PDFs or images. Convert those to Markdown first, and send the Markdown as a string in `resources`. TrailCheck reads only the hosts in `resources`, and the hosts an `llms.txt` listed in `resources` links to. If a link is skipped, the report lists it under Skipped links.
+**Note:** TrailCheck reads HTML, JSON, YAML, Markdown, and plain text. It doesn't read PDFs or images. Convert those to Markdown first, and send the Markdown as a string in `resources`. TrailCheck reads only the hosts in `resources`, and the hosts an `llms.txt` listed in `resources` links to. If TrailCheck skips a link, the report lists it under Skipped links, and the job info lists it in `skippedUrls`.
 
 ## Step 3: Wait for the job
 
@@ -169,6 +177,7 @@ In this step, you'll check the Review's status and wait for it to finish.
    | `mergeNote` | The Validation's report doesn't include the Review's findings | To get them in one report, call `/combine` with the Validation and the Review. The first `/combine` after this is free. |
    | `fixJobIds` | Fix jobs were made from this job's report | The fix files made from this report, oldest first. Get the newest with `GET /jobs/<last ID>/fix`. |
    | `continuedFromJobId` | The job picks up from an earlier one | It finishes a partial fix file, or retries a job that failed. |
+   | `skippedUrls` | The job didn't read at least one page or link | Each page or link the job didn't read, with its `url` and `reason`. `not_in_resources`: its site wasn't in `resources`. `ai_reading_limit`: the job reached its reading limit first. `browser_unavailable`: the page needed a browser, and the job couldn't reach the browser. The report lists the same pages under What We Didn't Review. For `browser_unavailable`, to include the pages, start the same job again: send its job ID in `priorReport.jobId`. For `ai_reading_limit`, start it again with fewer use cases, with a lower `useCases.max` or with `useCases.ids`. Or, to read only those pages, start a separate Review of them. |
 
    **How the score works.** Score = 100 − (🔴 High × 6) − (🟠 Med-High × 4) − (🟡 Medium × 2). ⚪ Low findings appear in the report but don't affect the score. In a Validation or Combined report, `scoreMax` is lower than 100 when some use cases or checks didn't run.
 
