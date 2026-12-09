@@ -36,7 +36,7 @@ TrailCheck needs two keys on every start: a TrailCheck API key, and a key for th
 
 1. Purchase a plan at [trailcheck.dev](https://trailcheck.dev/) and get your TrailCheck API key. Save it in a secure location.
 
-   **Note:** If your TrailCheck API key leaks, send a `POST` request to `/api-keys/revoke` with that key in the `Authorization` header. It stops working right away. To get a new key, replace your key on your Account page at [trailcheck.dev](https://trailcheck.dev/).
+   **Note:** If your TrailCheck API key leaks, send a `POST` request to `/api-keys/revoke` with that key in the `Authorization` header. It stops working right away, along with every job it started that's still running. Revoke first, then get a new key: replace your key on your Account page at [trailcheck.dev](https://trailcheck.dev/). Replace key alone lets running jobs finish.
 
    ```bash
    curl -s -X POST "https://agent-server-production-a722.up.railway.app/api-keys/revoke" \
