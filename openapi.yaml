@@ -21,7 +21,7 @@ info:
     Authenticate with `Authorization: Bearer` plus an API key, and `aiModel` on the start body
     (`primaryName` required). AI model key in `aiModel.key` or `x-model-key`. 
     Purchase an API key at https://trailcheck.dev/.
-    If your key leaks, revoke it with `POST /api-keys/revoke`. It stops working immediately.
+    If your key leaks, revoke it with `POST /api-keys/revoke`. It stops working immediately, along with every job it started that's still running. Revoke first, then replace your key on your Account page at https://trailcheck.dev/. Replace key alone lets running jobs finish.
     Provide your own AI model key.
 
     Supported AI model keys: Anthropic, OpenAI, DeepSeek, xAI, Mistral, Groq, and Google. 
@@ -334,7 +334,7 @@ paths:
       summary: Revoke your API key
       description: |
         Send the key you want to stop in the `Authorization` header. It stops working immediately, for every call, and no new key is made.
-        Jobs that are running when you revoke keep going and save their reports.
+        Jobs the key started that are still running are stopped right away, and the AI model key sent with them is dropped. A job whose report was already saved ends `Completed`. Any other job ends `Failed` with `failureCode` `key_revoked`, and its call is given back. To run it again, send the same request with your new key.
         You can't undo a revoke, but you can get a new key at any time: replace your key on your Account page at https://trailcheck.dev/. Your calls left and your finished jobs move to the new key.
         Revoking doesn't use a call.
       operationId: revokeApiKey
@@ -902,7 +902,7 @@ components:
         failureCode:
           type: string
           description: When status is Failed. The reason as a code. On a Fix job it can also be refused (the fix file check refused a line) or not_handed_in (the AI didn't hand in a fix file).
-          enum: [reply_limit, input_limit, no_report, key_refused, no_credit, rate_limited, model_not_found, request_rejected, ai_unavailable, connection_lost, method_unavailable, server_restarted, findings_unreadable, internal_error, refused, not_handed_in]
+          enum: [reply_limit, input_limit, no_report, key_refused, no_credit, rate_limited, model_not_found, request_rejected, ai_unavailable, connection_lost, method_unavailable, server_restarted, key_revoked, findings_unreadable, internal_error, refused, not_handed_in]
         score:
           type: number
           description: When parsed. If scoreStatus is present, this is the second number in that string.
