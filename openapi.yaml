@@ -108,6 +108,9 @@ paths:
         "409":
           $ref: "#/components/responses/ErrorJson"
           description: "`job is in progress`: `priorReport` names a job that is still running. Wait and send it again."
+        "413":
+          $ref: "#/components/responses/ErrorJson"
+          description: "`request is over 10 MB - send docs as links in resources instead of pasted text, and check guidelines and useCases for anything pasted by mistake`: the whole request is over 10 MB, counting every field. No call is used."
         "503":
           $ref: "#/components/responses/ErrorJson"
 
@@ -162,6 +165,9 @@ paths:
         "409":
           $ref: "#/components/responses/ErrorJson"
           description: "`job is in progress`: `priorReport` names a job that is still running. Wait and send it again."
+        "413":
+          $ref: "#/components/responses/ErrorJson"
+          description: "`request is over 10 MB - send docs as links in resources instead of pasted text, and check guidelines and useCases for anything pasted by mistake`: the whole request is over 10 MB, counting every field. No call is used."
         "503":
           $ref: "#/components/responses/ErrorJson"
 
@@ -205,6 +211,9 @@ paths:
         "409":
           $ref: "#/components/responses/ErrorJson"
           description: "`job is in progress`: `priorReport` names a job that is still running. Wait and send it again."
+        "413":
+          $ref: "#/components/responses/ErrorJson"
+          description: "`request is over 10 MB - send only priorReport, title, aiModel and notifyEmail`: the whole request is over 10 MB, counting every field. No call is used."
         "503":
           $ref: "#/components/responses/ErrorJson"
 
@@ -249,6 +258,9 @@ paths:
         "409":
           $ref: "#/components/responses/ErrorJson"
           description: "`job is in progress`: the named job is still running. `the fix file is already being written`: a Fix job for that report is running."
+        "413":
+          $ref: "#/components/responses/ErrorJson"
+          description: "`request is over 10 MB - send only priorReport, aiModel and notifyEmail`: the whole request is over 10 MB, counting every field. No call is used."
         "503":
           $ref: "#/components/responses/ErrorJson"
 
@@ -985,11 +997,12 @@ components:
                 type: string
               reason:
                 type: string
-                enum: [not_in_resources, ai_reading_limit, browser_unavailable]
+                enum: [not_in_resources, ai_reading_limit, browser_unavailable, too_many_sites]
                 description: >-
                   `not_in_resources`: the link's site wasn't in `resources`, so it was skipped. To include it, send a link on that site next time.
                   `ai_reading_limit`: the job reached its reading limit before reading the page. To include it, start the same job again with fewer use cases: send its job ID in `priorReport.jobId`, with a lower `useCases.max`, or with `useCases.ids` naming the use cases to keep. Or, to read only these pages, start a separate Review of them.
                   `browser_unavailable`: the page needed a browser, and the browser couldn't be reached. To include it, start the same job again: send its job ID in `priorReport.jobId`. Or, to read only these pages, start a separate Review of them.
+                  `too_many_sites`: the list of sites this job may read grew too long for the browser, because an `llms.txt` in `resources` linked to tens of thousands of sites, so the pages weren't read. To include them, split `resources` across several Review jobs, so each job points to fewer sites. If the `llms.txt` alone links to too many sites, leave it out and send the links it lists instead, some in each job.
           example:
             - url: https://github.com/acme/sample
               reason: not_in_resources
