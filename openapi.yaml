@@ -22,6 +22,7 @@ info:
     (`primaryName` required). AI model key in `aiModel.key` or `x-model-key`. 
     Purchase an API key at https://trailcheck.dev/.
     If your key leaks, revoke it with `POST /api-keys/revoke`. It stops working immediately, along with every job it started that's still running. Revoke first, then replace your key on your Account page at https://trailcheck.dev/. Replace key alone lets running jobs finish.
+    When you make or replace a key, you choose when it expires: in 90 days, in 1 year, or never. `GET /balance` returns its expiry date. Once it expires, any calls will be refused, and any job already running will fail.
     Provide your own AI model key.
 
     Supported AI model keys: Anthropic, OpenAI, DeepSeek, xAI, Mistral, Groq, and Google. 
@@ -615,6 +616,9 @@ components:
             unauthorized:
               value:
                 error: unauthorized
+            keyExpired:
+              value:
+                error: this API key expired on 2026-12-01; get a new one in the TrailCheck app
             missingResourceOrPrior:
               value:
                 error: at least one resource or prior report is required
@@ -640,6 +644,7 @@ components:
           description: Calls remaining. Present on a 402 when the server knows the number.
       examples:
         - error: unauthorized
+        - error: this API key expired on 2026-12-01; get a new one in the TrailCheck app
         - error: at least one resource or prior report is required
         - error: primaryName is required
         - error: an ai model key is required
@@ -863,7 +868,7 @@ components:
           type: number
     Balance:
       type: object
-      required: [remainingCalls, used, included]
+      required: [remainingCalls, used, included, keyExpiryDate]
       properties:
         remainingCalls:
           type: integer
@@ -875,6 +880,10 @@ components:
           type: string
           format: date-time
           description: Left out when the key has no plan. Then every number is 0.
+        keyExpiryDate:
+          type: [string, "null"]
+          format: date-time
+          description: When this API key expires. null when it never expires.
     JobInfo:
       type: object
       required: [id, status, type, title, startedAt]
@@ -910,7 +919,7 @@ components:
         failureCode:
           type: string
           description: When status is Failed. The reason as a code. On a Fix job it can also be refused (the fix file check refused a line) or not_handed_in (the AI didn't hand in a fix file).
-          enum: [reply_limit, input_limit, no_report, key_refused, no_credit, rate_limited, model_not_found, request_rejected, ai_unavailable, connection_lost, method_unavailable, server_restarted, key_revoked, findings_unreadable, internal_error, refused, not_handed_in]
+          enum: [reply_limit, input_limit, no_report, key_refused, no_credit, rate_limited, model_not_found, request_rejected, ai_unavailable, connection_lost, method_unavailable, server_restarted, key_revoked, key_expired, findings_unreadable, internal_error, refused, not_handed_in]
         score:
           type: number
           description: When parsed. If scoreStatus is present, this is the second number in that string.
