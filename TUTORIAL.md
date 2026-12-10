@@ -44,7 +44,7 @@ TrailCheck needs two keys on every start: a TrailCheck API key, and a key for th
    # {"revoked":true}
    ```
 
-2. Get an API key from your AI model company. Anthropic, OpenAI, DeepSeek, xAI, Mistral, Groq, and Google keys work.
+2. Get an API key from your AI model company. Anthropic keys are tested. OpenAI, DeepSeek, xAI, Mistral, Groq, and Google keys are accepted but untested.
 
    **Note:** A ChatGPT login is not a key, and a Cursor key can't run a check.
 
@@ -95,7 +95,7 @@ This applies to Claude keys. With other AI companies' keys, a job that reads too
    | `notifyEmail` | No | An email address to notify when the job is complete. |
    | `priorReport.jobId` | No | The job ID of an earlier Review, to run that same check again, or of a failed Review, to start it again with the same resources and use cases. |
    | `aiModel.cheapName` | No | A cheaper model for the lighter passes. Default: `primaryName`, for every pass. |
-   | `aiModel.company` | No - but recommended| The AI model company, for example `anthropic`. Default: worked out from the key. |
+   | `aiModel.company` | No - but recommended| The AI model company, for example `anthropic`. Default: worked out from the key when possible. Always send it with a DeepSeek key, which can't be told apart from an OpenAI key, and with a Mistral key, which can't be recognized. |
    | `aiModel.key` | Yes - unless sent as a header | Your AI model key, if you don't send it in the `x-model-key` header. If you send both and they differ, the server returns `400`. |
 
    Send these headers:
@@ -177,7 +177,7 @@ In this step, you'll check the Review's status and wait for it to finish.
    | `mergeNote` | The Validation's report doesn't include the Review's findings | To get them in one report, call `/combine` with the Validation and the Review. The first `/combine` after this is free. |
    | `fixJobIds` | Fix jobs were made from this job's report | The fix files made from this report, oldest first. Get the newest with `GET /jobs/<last ID>/fix`. |
    | `continuedFromJobId` | The job picks up from an earlier one | It finishes a partial fix file, or retries a job that failed. |
-   | `skippedUrls` | The job didn't read at least one page or link | Each page or link the job didn't read, with its `url` and `reason`. `not_in_resources`: its site wasn't in `resources`. `ai_reading_limit`: the job reached its reading limit first. `browser_unavailable`: the page needed a browser, and the job couldn't reach the browser. The report lists the same pages under What We Didn't Review. For `browser_unavailable`, to include the pages, start the same job again: send its job ID in `priorReport.jobId`. For `ai_reading_limit`, start it again with fewer use cases, with a lower `useCases.max` or with `useCases.ids`. Or, to read only those pages, start a separate Review of them. |
+   | `skippedUrls` | The job didn't read at least one page or link | Each page or link the job didn't read, with its `url` and `reason`. The report lists the same pages under What We Didn't Review. For what each reason means and how to include those pages, see **If the job didn't read some pages** below this table. |
 
    **How the score works.** Score = 100 − (🔴 High × 6) − (🟠 Med-High × 4) − (🟡 Medium × 2). ⚪ Low findings appear in the report but don't affect the score. In a Validation or Combined report, `scoreMax` is lower than 100 when some use cases or checks didn't run.
 
@@ -187,6 +187,15 @@ In this step, you'll check the Review's status and wait for it to finish.
    | 🟠 Med-High | A scoped use case cannot be completed through the API |
    | 🟡 Medium | Significant friction; the use case is still completable |
    | ⚪ Low | Clarity issue; rarely affects outcomes |
+
+   **If the job didn't read some pages.** `skippedUrls` in the job info, and What We Didn't Review in the report, list each page the job didn't read. What to do depends on its `reason`. Each new job uses a call.
+
+   | `reason` | Why the page wasn't read | To include it |
+   | --- | --- | --- |
+   | `not_in_resources` | The link's site wasn't in `resources`. | Start a new Review with a link to that site in `resources`. |
+   | `ai_reading_limit` | The job reached its reading limit before it got to the page. | Start the same job again with its job ID in `priorReport.jobId` and `useCases.ids` naming the use cases to keep, from its `useCaseRecords`. If you need every use case checked, start a separate Review instead, with only the URLs listed in `skippedUrls` in `resources`. Its findings come in a report of their own. |
+   | `browser_unavailable` | The page needed a browser, and the browser couldn't be reached. | Start the same job again with its job ID in `priorReport.jobId`. |
+   | `too_many_sites` | An `llms.txt` in `resources` linked to so many sites that the list was too long for the browser. | Split `resources` across several Reviews, so each one points to fewer sites. If the `llms.txt` alone links to too many sites, leave it out and send the links it lists instead, some in each Review. |
 
    If the job failed, `failureDetails` says what went wrong and what to fix. Apply the recommended fixes, then start it again: send the same start with the failed job's ID in `priorReport.jobId`. Its resources, use cases and title are copied, and anything you send replaces what's copied.
 
@@ -263,7 +272,7 @@ In this step, you'll start a Validation. A Validation runs a cold build: an agen
    | `useCases.ids` | No | Use case IDs from the prior job's `useCaseRecords`, for example `["uc-1", "uc-2"]`. Only these use cases are checked, unless you also send a higher `useCases.max`: then more are added, up to that number. |
    | `notifyEmail` | No | An email address to notify when the job is complete. |
    | `aiModel.cheapName` | No | A cheaper model for the lighter passes. Default: `primaryName`, for every pass. |
-   | `aiModel.company` | No - but recommended| The AI model company, for example `anthropic`. Default: worked out from the key. |
+   | `aiModel.company` | No - but recommended| The AI model company, for example `anthropic`. Default: worked out from the key when possible. Always send it with a DeepSeek key, which can't be told apart from an OpenAI key, and with a Mistral key, which can't be recognized. |
    | `aiModel.key` | Yes - unless sent as a header | Your AI model key, if you don't send it in the `x-model-key` header. If you send both and they differ, the server returns `400`. |
 
    Send these headers:
@@ -318,7 +327,7 @@ In this step, you'll start a Fix job. It writes one fix file from the Validation
    | `aiModel.primaryName` | Yes | The name of any model your AI model key can call. |
    | `notifyEmail` | No | An email address to notify when the job is complete. Default: the address on the job in `priorReport.jobId`. |
    | `aiModel.cheapName` | No | A cheaper model for the lighter passes. Default: `primaryName`, for every pass. |
-   | `aiModel.company` | No - but recommended| The AI model company, for example `anthropic`. Default: worked out from the key. |
+   | `aiModel.company` | No - but recommended| The AI model company, for example `anthropic`. Default: worked out from the key when possible. Always send it with a DeepSeek key, which can't be told apart from an OpenAI key, and with a Mistral key, which can't be recognized. |
    | `aiModel.key` | Yes - unless sent as a header | Your AI model key, if you don't send it in the `x-model-key` header. If you send both and they differ, the server returns `400`. |
 
    Send these headers:
@@ -372,6 +381,8 @@ In this step, you'll hand the fix file to your coding agent. `fix.md` is written
    | Prove everything | `Run the fix file. Prove everything.` | Explains each issue and shows you the details to decide on before changing anything. It offers to open a PR once it has gone through every issue. |
 
    In every mode, the agent treats the fix file as leads, not facts. It checks each issue in your repo first and skips any that don't actually need to be fixed.
+
+   If the fix file has a section called "Lines held back for you to check", the agent goes through it first, in every mode. TrailCheck took these lines out of their tasks because they run a command against your site or give an AI tool an order. The agent shows you each line and asks whether it's safe to act on. It never runs a command from the fix file itself: for a command you approve, it tells you what it does and you run it.
 
 3. Ask your coding agent to apply the fixes in the run mode you chose. If you're starting a new session, start it in the repo with your docs and spec. For example, with Claude Code:
 
