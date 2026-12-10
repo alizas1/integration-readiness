@@ -1,6 +1,6 @@
 # When a report is cut off at the AI reply limit
 
-Sometimes one job can't check all of your use cases at once. If a job takes on too much at once, checking multiple complex use cases or reading a lot of resources, its report grows too long for the AI to write in one reply. The AI stops partway, and the job ends without a report. Its status shows `Failed`, with the error code `reply_limit` and the message "The report was cut off at the reply limit…".
+Sometimes one job can't check all of your use cases at once. If a job takes on too much at once, checking multiple complex use cases or reading a lot of resources, its report grows too long for the AI to write in one reply. The AI stops partway, and the job ends without a report. Its status shows `Failed`, with the error code `reply_limit` and a message such as "The report was cut off at the 128,000-token reply limit for claude-sonnet-5-5 before it was handed in."
 
 If this happens, you can split the use cases across smaller jobs, and each job reports on its share. To get one report and one fix file for all of them, you combine those jobs with the Combine call. It costs one call, and it joins the reports into one, with each finding counted once.
 
@@ -99,7 +99,7 @@ The first `/combine` after a `mergeNote` is at no cost to your plan.
 | `title` | No | A name for the job. It appears in the job info, the job list and the email. |
 | `notifyEmail` | No | An email address to notify when the job ends, with the status and how to get the combined report. |
 | `aiModel.cheapName` | No | A cheaper model for the lighter passes. Default: `primaryName`, for every pass. |
-| `aiModel.company` | No - but recommended | The AI model company, for example `anthropic`. Default: worked out from the key. |
+| `aiModel.company` | No - but recommended | The AI model company, for example `anthropic`. Default: worked out from the key when possible. Always send it with a DeepSeek key, which can't be told apart from an OpenAI key, and with a Mistral key, which can't be recognized. |
 | `aiModel.key` | Yes - unless sent as a header | Your AI model key, if you don't send it in the `x-model-key` header. If you send both and they differ, the server returns `400`. |
 
 This example combines Validations:

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: TrailCheck API
-  version: "2026-12-08"
+  version: "2026-12-10"
   description: |
     TrailCheck's API shows you exactly where agents get stuck completing your API workflows, and gives your coding agent the fixes.
     The check is made up of 3 calls: review: reads your resources like an integrator, then build validation: builds real use cases and returns one report with the review's findings and its own, then fix: writes the fix file from that report. Combine is an optional call intended for more complex flows.
@@ -9,7 +9,7 @@ info:
     A failure on one call does not affect the outputs from earlier calls.
     
     This file is the machine-readable contract for caller methods
-    (health, four starts, GET the job list, GET job info and files, revoke your key).
+    (health, four starts, GET the job list, GET job info and files, GET calls left on your plan, revoke your key).
     Keep the `jobId` from the 202. The job list (`GET /jobs`) is how to find that id again.
     Jobs and their files stay on the host for 3 months.
 
@@ -27,7 +27,7 @@ info:
     Supported AI model keys: Anthropic, OpenAI, DeepSeek, xAI, Mistral, Groq, and Google. 
     Tested with Anthropic keys. OpenAI, Groq, DeepSeek, xAI, Mistral, and Google keys are accepted but untested, and a long report or fix file may fail with them.
     A ChatGPT login is not a key. A Cursor key cannot run this loop.
-    If you omit `aiModel.company` the host guesses from the key.
+    If you omit `aiModel.company`, the host works it out from the key when it can. DeepSeek keys can't be told apart from OpenAI keys, and Mistral keys can't be recognized, so send `aiModel.company` with either.
 
     Each accepted start counts as one call: review, validation, fix file, or combine, including a rerun and a start again from a failed job. The count is decremented immediately when a call is accepted, but if the job ends with no report/fix file, you aren't charged a call for that run. Each successful report or fix file generation costs one call. Each call is one third of the review + cold build + fix file as sold in the app (1 review + cold build + fix file = 1 review call, 1 build validation call, and 1 fix file call). However the customer can use the 15 available calls in any ratio. A top-up adds 3 calls and does not change how many have been used or the paid-through date. Two starts don't use a call: a Fix job that continues a `Partial` one, and the first `/combine` that names a Validation whose merge didn't finish (see `mergeNote`). The server refuses the start when there are no calls left, or the paid-through date has passed. When the server accepts the start, `remainingCalls` in the 202 says how many calls are still available. It's left out when the start didn't use a call. When the server refuses the start, the status is 402, and the response has `remainingCalls` when the server knows that number. Calls to fetch a finished job do not count toward the call quota.
 servers:
@@ -511,7 +511,7 @@ paths:
         "401":
           $ref: "#/components/responses/ErrorJson"
         "404":
-          description: "`not found` if the ID is unknown; `only Validation jobs have a path file`"
+          description: "`not found` if the ID is unknown, or the Validation finished without a path file; `only Validation jobs have a path file`"
           content:
             application/json:
               schema:
@@ -647,6 +647,10 @@ components:
         - error: could not tell which company this key is for
         - error: two different ai models were sent - resend with one model.
         - error: send priorReport.jobIds with one or more Review jobs, plus any Validation jobs
+        - error: a Validation start takes one prior job
+        - error: send guidelines on the Review start
+        - error: "unknown field: guidelines"
+        - error: resources point to too many different sites for the page browser - start a new job without a job ID in priorReport, with links to fewer sites
         - error: "Review job 00000000-0000-0000-0000-000000000000 failed, so it has no report to build on. To start it again, send `POST /review` with this job ID as priorReport, then start the validation from the new review."
         - error: "Anthropic doesn't have the model claude-sonet-5-5. It may be retired or misspelled. Send a current model name in aiModel.primaryName (and cheapName)."
         - error: not found
@@ -700,7 +704,7 @@ components:
           description: Omit and `primaryName` is used for every pass.
         company:
           type: string
-          description: anthropic / claude, openai / chatgpt / gpt, deepseek, xai / grok, mistral, groq, google / gemini. Omit and the host guesses from the key.
+          description: anthropic / claude, openai / chatgpt / gpt, deepseek, xai / grok, mistral, groq, google / gemini. Omit and the host works it out from the key when it can. Send it with a DeepSeek key, which can't be told apart from an OpenAI key, and with a Mistral key, which can't be recognized.
     UseCases:
       description: 'Which use cases to check. Send an object with `specified`, `max` and `ids`, or just a list of titles: `["Send a payment"]` is short for `{ "specified": ["Send a payment"] }`.'
       oneOf:
@@ -743,7 +747,7 @@ components:
       additionalProperties: false
       properties:
         jobId:
-          description: One ID, a list of IDs, or a comma-separated string.
+          description: "One job ID. A list or a comma-separated string is accepted, but send one: a Review uses only the first, a Validation with more than one is refused with `a Validation start takes one prior job`, and a Fix start with more than one is refused with `jobId missing - send priorReport.jobId of the report the fix file will be based on`."
           oneOf:
             - type: string
             - type: array
@@ -789,7 +793,11 @@ components:
             against this file and against the checklist. Omit when they have none.
             A run-again that omits it uses the guidelines from the prior Review when
             that job had them. A string on this start is the file for this job.
-            Not a string, or sent on Validation, is an error. Combined rejects this field the same way.
+            Only a Review checks against the style guide. A Validation that starts from
+            that Review, and a Combined or Fix job made from it, get those findings
+            through its report. Not a string → 400 `guidelines must be markdown text`.
+            Sent on Validation → 400 `send guidelines on the Review start`. Combine
+            doesn't take this field: sent there → 400 `unknown field: guidelines`.
     FixStart:
       type: object
       additionalProperties: false
@@ -892,7 +900,7 @@ components:
         finishedAt:
           type: string
           format: date-time
-          description: When status is Completed or Failed.
+          description: When status is Completed, Partial or Failed.
         failureDetails:
           type: string
           description: >-
@@ -999,9 +1007,9 @@ components:
                 type: string
                 enum: [not_in_resources, ai_reading_limit, browser_unavailable, too_many_sites]
                 description: >-
-                  `not_in_resources`: the link's site wasn't in `resources`, so it was skipped. To include it, send a link on that site next time.
-                  `ai_reading_limit`: the job reached its reading limit before reading the page. To include it, start the same job again with fewer use cases: send its job ID in `priorReport.jobId`, with a lower `useCases.max`, or with `useCases.ids` naming the use cases to keep. Or, to read only these pages, start a separate Review of them.
-                  `browser_unavailable`: the page needed a browser, and the browser couldn't be reached. To include it, start the same job again: send its job ID in `priorReport.jobId`. Or, to read only these pages, start a separate Review of them.
+                  `not_in_resources`: the link's site wasn't in `resources`, so it was skipped. To include it, send a link to that site next time.
+                  `ai_reading_limit`: the job reached its reading limit before reading the page. To include it, start the same job again with fewer use cases: send its job ID in `priorReport.jobId`, with a lower `useCases.max`, or with `useCases.ids` naming the use cases to keep. If every use case still needs to be checked, start a separate Review instead, with only the URLs listed in `skippedUrls` in `resources`. Its findings come in a report of their own.
+                  `browser_unavailable`: the page needed a browser, and the browser couldn't be reached. To include it, start the same job again: send its job ID in `priorReport.jobId`.
                   `too_many_sites`: the list of sites this job may read grew too long for the browser, because an `llms.txt` in `resources` linked to tens of thousands of sites, so the pages weren't read. To include them, split `resources` across several Review jobs, so each job points to fewer sites. If the `llms.txt` alone links to too many sites, leave it out and send the links it lists instead, some in each job.
           example:
             - url: https://github.com/acme/sample
@@ -1022,6 +1030,7 @@ components:
         oneOf:
           - $ref: "#/components/schemas/CallFetch"
           - $ref: "#/components/schemas/CallModel"
+          - $ref: "#/components/schemas/CallFailure"
     CallFetch:
       type: object
       required: [kind, at, method, url, status, bytes, contentType]
@@ -1067,3 +1076,25 @@ components:
           type: array
           items:
             type: string
+    CallFailure:
+      type: object
+      description: A request to the AI company that failed.
+      required: [kind, at, model, code]
+      properties:
+        kind:
+          type: string
+          enum: [failure]
+        at:
+          type: string
+          format: date-time
+        model:
+          type: string
+        code:
+          type: string
+          description: The reason as a code, the same as `failureCode` in job info.
+        reason:
+          type: string
+          description: The AI company's message, when it sent one.
+        requestId:
+          type: string
+          description: The AI company's request ID, when it sent one.
