@@ -2,21 +2,19 @@
 name: review-server
 description: >
   Start a Review or Validation on the TrailCheck API, keep the job id, and
-  fetch the report and fix file. Use when calling this host with an API key
+  fetch the report, path file and fix file. Use when calling this host with an API key
   from an agent.
 ---
 
 # TrailCheck API
 
-Written **2026-09-16**. Updated **2026-12-10**.
+Written **2026-09-16**. Updated **2026-12-13**.
 
 How an API key customer’s agent calls the host. Contract: [`openapi.yaml`](./openapi.yaml). Sequences and handoffs: [`arazzo.yaml`](./arazzo.yaml).
 
-This file explains how to call the TrailCheck API. The review method runs on the server, so the caller needs nothing else to run a check. Each job returns its file: the report (`report.md`) from a Review, Validation or Combined job, the path file (`path.md`) from a Validation, and the fix file (`fix.md`) from a Fix job. Save the fix file as `fix.md` in the folder you're running in.
+This file explains how to call the TrailCheck API. The review method runs on the server, so the caller needs nothing else to run a check. Each job returns its file: the report (`report.md`) from a Review, Validation or Combined job, the path file (`path.md`) from a Validation, and the fix file (`fix.md`) from a Fix job. When the run is done, save its files in the folder you're running in: the last report as `report.md`, the path file as `path.md` when the run had a Validation, and the fix file as `fix.md` when it had a Fix job. A full run returns more than one report. Save only the last one: in the typical order that's the combined report from the Validation, or the Combined job's report when one was needed. The earlier reports stay on the host, and you can fetch them by job ID.
 
 Host: `https://agent-server-production-a722.up.railway.app`
-
-Before the run starts, if you can play a sound on the customer's computer (for example, from a terminal), offer to make a sound when the process is complete. Make that sound once you have received the last step’s report and fix file, so the customer knows those files are available.
 
 ## If they don't have a key yet
 
