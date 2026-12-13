@@ -1,6 +1,6 @@
 # TrailCheck
 
-Last updated **2026-12-01**.
+Last updated **2026-12-13**.
 
 Public contract for the TrailCheck API. Purchase a plan at https://trailcheck.dev/ and get an API key, then call this API with that API key and your AI model key. A full review includes 3 calls: Review, Validation, and Fix jobs. A Review takes about 3–10 minutes, and so does a Validation. Big docs can take longer.
 
@@ -10,6 +10,7 @@ Public contract for the TrailCheck API. Purchase a plan at https://trailcheck.de
 - [arazzo.yaml](./arazzo.yaml): step order and job id handoffs.
 - [TUTORIAL.md](./TUTORIAL.md): step-by-step guide for humans running a full review and applying the fixes.
 - [PARTIAL-FIX-FILE.md](./PARTIAL-FIX-FILE.md): what to do when a fix file stops partway, to get the rest.
+- [SIGNING.md](./SIGNING.md): TrailCheck's public key, and how to check a report or fix file's signature.
 - [REPORT-TOO-LONG.md](./REPORT-TOO-LONG.md): what to do when a report is cut off at the AI reply limit.
 - [llms.txt](./llms.txt): a short guide to these docs for AI agents, also at https://trailcheck.dev/llms.txt. That copy is updated by hand, so change both together.
 
