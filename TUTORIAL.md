@@ -311,7 +311,13 @@ In this step, you'll start a Validation. A Validation runs a cold build: an agen
 
    **Optional:** To get the Validation's report, send a `GET` request to `/jobs/<jobId>/report`, with the `jobId` from step 1 above and your `Authorization` header.
 
-   The Validation also has a path file: the route the agent took through your API. To get it, send a `GET` request to `/jobs/<jobId>/path`, with the `jobId` from step 1 above and your `Authorization` header.
+3. Save the path file: the route the agent took through your API. It's saved as `path.md` in the folder you're running in.
+
+   ```bash
+   # ...Code from previous step
+   curl -sf "https://agent-server-production-a722.up.railway.app/jobs/$VALIDATION_JOB_ID/path" -H "Authorization: Bearer $TRAILCHECK_API_KEY" -o path.md
+   # Code in next step goes here...
+   ```
 
 <a name="generate-the-fix-file"></a>
 
@@ -454,6 +460,7 @@ echo "Fix job: $FIX_JOB_ID"
 
 wait_for "$FIX_JOB_ID"
 curl -sf "https://agent-server-production-a722.up.railway.app/jobs/$VALIDATION_JOB_ID/report" -H "Authorization: Bearer $TRAILCHECK_API_KEY" -o report.md
+curl -sf "https://agent-server-production-a722.up.railway.app/jobs/$VALIDATION_JOB_ID/path" -H "Authorization: Bearer $TRAILCHECK_API_KEY" -o path.md
 curl -sf "https://agent-server-production-a722.up.railway.app/jobs/$FIX_JOB_ID/fix" -H "Authorization: Bearer $TRAILCHECK_API_KEY" -o fix.md
 if [ "$(curl -s "https://agent-server-production-a722.up.railway.app/jobs/$FIX_JOB_ID/info" -H "Authorization: Bearer $TRAILCHECK_API_KEY" | jq -r .status)" = "Partial" ]; then
   echo "The fix file stopped partway. To finish it: bash finish-fix.sh $FIX_JOB_ID (see PARTIAL-FIX-FILE.md)"
