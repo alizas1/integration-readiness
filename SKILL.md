@@ -67,6 +67,8 @@ Any start (`POST /review`, `/validation`, `/fix` or `/combine`) can include `not
 
 The report (`GET /jobs/<Job ID>/report`): 200 the report. A Validation that started from a Review returns the combined report, unless its job info has `mergeNote`. 409 `{ "error": "job is in progress" }` while `"In progress"`: wait. 404 `{ "error": "not found" }` unknown `jobId`. 404 `{ "error": "this job failed, no report available" }`. 404 `{ "error": "Fix job ID passed for a report. The report is on job <Job ID>." }`.
 
+Each report and fix file has a signature, at `GET /jobs/<Job ID>/report.sig` and `GET /jobs/<Job ID>/fix.sig`. Give the customer the signature when they ask for a signed file. How to check it, and TrailCheck's public key: [`SIGNING.md`](./SIGNING.md).
+
 Job info's `skippedUrls` lists every page or link the job didn't read, each with its `reason`. When links were skipped because their sites weren't in `resources`, the report lists them under Skipped links in What We Didn't Review. Tell the customer which sites were skipped, and ask whether it's worth starting a new Review that includes them. It uses a call.
 
 When pages weren't read because the browser couldn't be reached (`browser_unavailable`), the report lists them under What We Didn't Review. Tell the customer which pages weren't read and why. To include them, offer to start the same job again: send its job ID in `priorReport.jobId`. It uses a call.
