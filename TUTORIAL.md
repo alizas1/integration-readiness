@@ -28,7 +28,7 @@ You can run the check in one of two ways:
   claude "Read https://alizas1.github.io/integration-readiness/SKILL.md, then run TrailCheck Review, Validation, and Fix jobs on our API. Use the keys in TRAILCHECK_API_KEY and MODEL_KEY."
   ```
 
-  The agent ends up with the report and fix file, so you can go straight to [Step 6](#step-6-apply-the-fix-file). Steps 2-5 show what the agent does for you.
+  The agent ends up with the report, path file and fix file, so you can go straight to [Step 6](#step-6-apply-the-fix-file). Steps 2-5 show what the agent does for you.
 
 ## Step 1: Set up your keys
 
