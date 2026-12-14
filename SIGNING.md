@@ -21,7 +21,7 @@ Humd1NQzIJPQMEZ9+bIWBvp+zG27g/6x2fAZGQkawZ5y86SRgt/8/ZLgkg==
 
 ## The signature list
 
-Each signature is also added to a list TrailCheck can't change after the fact (each entry is a separate file that is never overwritten). An entry has the job ID, the file name, the file's SHA-256, the signature and the time. Contact us at info@trailcheck.dev to check a file against the list.
+Each signature is also added to a list kept on Google Cloud, and the list is locked: nobody at TrailCheck can change or delete an entry until a year after it was added. An entry has the job ID, the file name, the file's SHA-256, the signature and the time. Contact us at info@trailcheck.dev to check a file against the list.
 
 ## When the key changes
 
