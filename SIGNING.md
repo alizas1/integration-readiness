@@ -1,12 +1,17 @@
 # Checking a TrailCheck file's signature
 
-TrailCheck signs every report and fix file when it's saved. A signature shows the file is the one TrailCheck made, and that it hasn't changed since.
+TrailCheck signs every report and fix file when it's saved. A signature shows the file is the one TrailCheck made for that job, and that it hasn't changed since.
 
 1. Download the file and its signature: `GET /jobs/<Job ID>/report` and `GET /jobs/<Job ID>/report.sig` (for a fix file, `/fix` and `/fix.sig`). Save them as `report.md` and `report.md.sig`.
 2. Save TrailCheck's public key below as `trailcheck-signing-key.pem`.
-3. Run: `openssl dgst -sha256 -verify trailcheck-signing-key.pem -signature report.md.sig report.md`
+3. Build the statement the signature covers, with your job's ID in place of `<Job ID>`:
 
-It prints `Verified OK` when the file is unchanged. If even one character was changed, it prints an error instead, such as `Verification failure` or `Error Verifying Data`, depending on your version of `openssl`.
+   `printf 'trailcheck-signature-v1\njob: %s\nfile: report.md\nsha256: %s\n' "<Job ID>" "$(shasum -a 256 report.md | cut -d' ' -f1)" > statement.txt`
+
+   On Linux, use `sha256sum` in place of `shasum -a 256`. For a fix file, use `fix.md` in place of `report.md` everywhere.
+4. Run: `openssl dgst -sha256 -verify trailcheck-signing-key.pem -signature report.md.sig statement.txt`
+
+It prints `Verified OK` when the file is unchanged and the job ID is the right one. If even one character was changed or the job ID is wrong, it prints an error instead, such as `Verification failure` or `Error Verifying Data`, depending on your version of `openssl`.
 
 ## Public key
 
