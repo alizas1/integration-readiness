@@ -466,7 +466,7 @@ paths:
     get:
       tags: [Jobs]
       summary: Report signature
-      description: "The signature of the report file (`report.md`), made when the file is saved. Check it with TrailCheck's public key (https://github.com/alizas1/integration-readiness/blob/main/SIGNING.md): `openssl dgst -sha256 -verify <public key>.pem -signature report.md.sig report.md`. Every signature is also added to a list kept on Google Cloud, with the job ID, the file's SHA-256 and the time."
+      description: "The signature of the report file (`report.md`), made when the file is saved. The steps to check it, and TrailCheck's public key, are in SIGNING.md (https://github.com/alizas1/integration-readiness/blob/main/SIGNING.md). Every signature is also added to a list kept on Google Cloud, with the job ID, the file's SHA-256 and the time."
       operationId: getJobReportSignature
       security:
         - AccessApiKey: []
@@ -536,7 +536,7 @@ paths:
     get:
       tags: [Jobs]
       summary: Fix file signature
-      description: "The signature of the fix file file (`fix.md`), made when the file is saved. Check it with TrailCheck's public key (https://github.com/alizas1/integration-readiness/blob/main/SIGNING.md): `openssl dgst -sha256 -verify <public key>.pem -signature fix.md.sig fix.md`. Every signature is also added to a list kept on Google Cloud, with the job ID, the file's SHA-256 and the time."
+      description: "The signature of the fix file (`fix.md`), made when the file is saved. The steps to check it, and TrailCheck's public key, are in SIGNING.md (https://github.com/alizas1/integration-readiness/blob/main/SIGNING.md). Every signature is also added to a list kept on Google Cloud, with the job ID, the file's SHA-256 and the time."
       operationId: getJobFixSignature
       security:
         - AccessApiKey: []
