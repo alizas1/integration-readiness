@@ -8,13 +8,13 @@ API host: https://agent-server-production-a722.up.railway.app
 
 ## Docs
 
-- [SKILL.md](https://raw.githubusercontent.com/alizas1/integration-readiness/main/SKILL.md): how an agent calls the TrailCheck API. Read this first.
-- [openapi.yaml](https://raw.githubusercontent.com/alizas1/integration-readiness/main/openapi.yaml): the contract.
-- [arazzo.yaml](https://raw.githubusercontent.com/alizas1/integration-readiness/main/arazzo.yaml): the order of the steps and how each job ID is passed to the next step.
-- [Get started with TrailCheck](https://raw.githubusercontent.com/alizas1/integration-readiness/main/TUTORIAL.md): a step-by-step guide for people running a full check and applying the fixes.
-- [Finish a partial fix file](https://raw.githubusercontent.com/alizas1/integration-readiness/main/PARTIAL-FIX-FILE.md): when a Fix job ends `Partial`, how to generate the rest of the fix file, at no cost to your plan.
-- [When a report is cut off at the AI reply limit](https://raw.githubusercontent.com/alizas1/integration-readiness/main/REPORT-TOO-LONG.md): when a Review or Validation fails with `reply_limit`, how to split its use cases across smaller jobs, combine them into one report, and generate one fix file.
-- [Checking a file's signature](https://raw.githubusercontent.com/alizas1/integration-readiness/main/SIGNING.md): TrailCheck's public key, and how to check a report or fix file's signature with `openssl`.
+- [SKILL.md](https://alizas1.github.io/integration-readiness/SKILL.md): how an agent calls the TrailCheck API. Read this first.
+- [openapi.yaml](https://alizas1.github.io/integration-readiness/openapi.yaml): the contract.
+- [arazzo.yaml](https://alizas1.github.io/integration-readiness/arazzo.yaml): the order of the steps and how each job ID is passed to the next step.
+- [Get started with TrailCheck](https://alizas1.github.io/integration-readiness/TUTORIAL.md): a step-by-step guide for people running a full check and applying the fixes.
+- [Finish a partial fix file](https://alizas1.github.io/integration-readiness/PARTIAL-FIX-FILE.md): when a Fix job ends `Partial`, how to generate the rest of the fix file, at no cost to your plan.
+- [When a report is cut off at the AI reply limit](https://alizas1.github.io/integration-readiness/REPORT-TOO-LONG.md): when a Review or Validation fails with `reply_limit`, how to split its use cases across smaller jobs, combine them into one report, and generate one fix file.
+- [Checking a file's signature](https://alizas1.github.io/integration-readiness/SIGNING.md): TrailCheck's public key, and how to check a report or fix file's signature with `openssl`.
 - [API reference](https://alizas1.github.io/integration-readiness/): the contract, in the browser.
 
 ## Optional
