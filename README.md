@@ -1,8 +1,10 @@
 # TrailCheck
 
-Last updated **2026-12-13**.
+Last updated **2026-12-22**.
 
 Public contract for the TrailCheck API. Purchase a plan at https://trailcheck.dev/ and get an API key, then call this API with that API key and your AI model key. A full review includes 3 calls: Review, Validation, and Fix jobs. A Review takes about 3–10 minutes, and so does a Validation. Big docs can take longer.
+
+Host: `https://agent-server-production-a722.up.railway.app`
 
 - [SKILL.md](./SKILL.md): how an agent calls.
 - [openapi.yaml](./openapi.yaml): the contract.
